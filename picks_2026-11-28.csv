@@ -1,0 +1,7 @@
+Fecha,Boleto,Jugador,Equipo,Rival,Mercado,Linea,Cuota,Stake,Proy_Modelo,Varianza_std,Prob_Estimada,Minutos_L10,Estado_Carga,Estabilidad
+2026-11-28,Combinada A,Kevin Durant,HOU,PHI,PTS,15.5,1.24,566,22.2,4.16,0.946,33.3,NORMAL,ALTA
+2026-11-28,Combinada A,Shai Gilgeous-Alexander,OKC,MIL,PTS,27.5,1.33,566,34.5,4.87,0.926,34.6,USAGE_AUTO,ALTA
+2026-11-28,Combinada A,Moussa Diabate,CHA,BKN,REB,7.5,1.29,566,11.6,5.24,0.892,31.5,USAGE_AUTO,ALTA
+2026-11-28,Combinada B,Franz Wagner,ORL,WSH,PTS,17.5,1.16,566,27.4,8.46,0.879,37.1,NORMAL,ESTANDAR
+2026-11-28,Combinada B,Isaiah Hartenstein,OKC,MIL,REB,9.5,1.38,566,13.5,7.52,0.865,26.3,USAGE_AUTO,ESTANDAR
+2026-11-28,Combinada B,Julius Randle,BKN,CHA,PTS,15.5,1.29,566,22.4,6.40,0.860,32.9,USAGE_AUTO,ALTA
