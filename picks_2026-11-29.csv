@@ -1,0 +1,7 @@
+Fecha,Boleto,Jugador,Equipo,Rival,Mercado,Linea,Cuota,Stake,Proy_Modelo,Varianza_std,Prob_Estimada,Minutos_L10,Estado_Carga,Estabilidad
+2026-11-29,Combinada A,Jalen Brunson,NY,ATL,PRA,29.5,1.30,1051,38.6,4.65,0.975,35.3,USAGE_AUTO,ALTA
+2026-11-29,Combinada A,Deni Avdija,POR,NO,PTS,23.5,1.55,1051,31.6,4.70,0.958,34.1,USAGE_AUTO,ALTA
+2026-11-29,Combinada A,Scottie Barnes,TOR,DEN,PTS,23.5,1.60,1051,31.7,5.26,0.940,36.2,USAGE_AUTO,ALTA
+2026-11-29,Combinada B,Karl-Anthony Towns,NY,ATL,PRA,34.5,1.52,1051,43.1,5.52,0.940,33.7,USAGE_AUTO,ALTA
+2026-11-29,Combinada B,Giannis Antetokounmpo,MIA,CLE,REB,8.5,1.11,1051,13.9,6.15,0.935,31.9,NORMAL,ALTA
+2026-11-29,Combinada B,Desmond Bane,ORL,DET,3PT,1.5,1.19,1051,4.4,5.59,0.934,34.3,NORMAL,ALTA
