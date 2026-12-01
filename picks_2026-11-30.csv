@@ -1,0 +1,7 @@
+Fecha,Boleto,Jugador,Equipo,Rival,Mercado,Linea,Cuota,Stake,Proy_Modelo,Varianza_std,Prob_Estimada,Minutos_L10,Estado_Carga,Estabilidad
+2026-11-30,Combinada A,Luka Doncic,LAL,HOU,PTS,21.5,1.10,1055,32.3,5.52,0.975,36.7,NORMAL,ALTA
+2026-11-30,Combinada A,Shai Gilgeous-Alexander,OKC,BKN,PTS,29.5,1.79,1055,38.8,4.77,0.974,35.2,USAGE_AUTO,ALTA
+2026-11-30,Combinada A,Nikola Jokic,DEN,DET,PTS,15.5,1.09,1055,24.7,5.51,0.953,37.8,NORMAL,ALTA
+2026-11-30,Combinada B,Julius Randle,BKN,OKC,PTS,15.5,1.29,1055,25.8,6.47,0.944,33.0,USAGE_AUTO,ALTA
+2026-11-30,Combinada B,Moussa Diabate,CHA,WSH,REB,7.5,1.20,1055,12.7,5.46,0.937,32.6,NORMAL,ALTA
+2026-11-30,Combinada B,Kevin Durant,HOU,LAL,PRA,24.5,1.34,1055,30.5,4.60,0.904,32.0,NORMAL,ALTA
