@@ -1,0 +1,7 @@
+Fecha,Boleto,Jugador,Equipo,Rival,Mercado,Linea,Cuota,Stake,Proy_Modelo,Varianza_std,Prob_Estimada,Minutos_L10,Estado_Carga,Estabilidad
+2026-12-02,Combinada A,Karl-Anthony Towns,NY,MIL,PRA,29.5,1.19,500,45.0,7.29,0.983,34.1,USAGE_AUTO,ALTA
+2026-12-02,Combinada A,Nikola Jokic,DEN,PHI,PTS,15.5,1.09,500,25.9,5.58,0.969,37.5,NORMAL,ALTA
+2026-12-02,Combinada A,Shai Gilgeous-Alexander,OKC,BKN,PTS,29.5,1.61,500,36.5,3.89,0.964,36.0,NORMAL,ALTA
+2026-12-02,Combinada B,Julius Randle,BKN,OKC,PTS,17.5,1.57,0,26.5,5.51,0.949,33.5,USAGE_AUTO,ALTA
+2026-12-02,Combinada B,Luka Doncic,LAL,NO,PTS,23.5,1.16,0,32.6,5.62,0.947,36.7,NORMAL,ALTA
+2026-12-02,Combinada B,Jalen Brunson,NY,MIL,PRA,29.5,1.23,0,39.5,6.20,0.947,35.6,USAGE_AUTO,ALTA
