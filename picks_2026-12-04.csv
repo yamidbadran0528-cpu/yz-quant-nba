@@ -1,0 +1,5 @@
+Fecha,Boleto,Jugador,Equipo,Rival,Mercado,Linea,Cuota,Stake,Proy_Modelo,Varianza_std,Prob_Estimada,Minutos_L10,Estado_Carga,Estabilidad
+2026-12-04,Combinada A,LeBron James,PHI,ATL,PTS,17.5,1.68,1887,22.4,3.11,0.942,32.7,USAGE_AUTO,ALTA
+2026-12-04,Combinada A,Victor Wembanyama,SA,DAL,REB,9.5,1.29,1887,14.1,9.41,0.895,33.8,NORMAL,ESTANDAR
+2026-12-04,Combinada B,Stephon Castle,SA,DAL,AST,5.5,1.67,0,9.1,5.62,0.890,33.6,NORMAL,ALTA
+2026-12-04,Combinada B,Jalen Johnson,ATL,PHI,PTS,17.5,1.22,0,23.6,6.43,0.829,34.9,USAGE_AUTO,ALTA
