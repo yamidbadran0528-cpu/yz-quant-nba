@@ -1,3 +1,4 @@
+import os
 import math
 import json
 import time
@@ -45,30 +46,52 @@ def obtener_ultima_actualizacion_github():
             return dt_cot.strftime("%Y-%m-%d"), dt_cot.strftime("%Y-%m-%d %I:%M %p COT")
     except Exception:
         pass
-    return None, "Desconocida"
 
-def cargar_datos_automatizados():
-    ts = int(time.time())
-    url_raw = f"https://raw.githubusercontent.com/yamidbadran0528-cpu/yz-quant-nba/main/datos_nba_hoy.json?t={ts}"
-    headers = {
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        'Pragma': 'no-cache',
-        'Expires': '0'
-    }
     try:
-        res = requests.get(url_raw, headers=headers, timeout=5)
-        if res.status_code == 200:
-            datos = res.json()
-            if isinstance(datos, list) and len(datos) > 0:
-                return pd.DataFrame(datos), "🟢 Sincronizado en vivo desde GitHub"
+        if os.path.exists("datos_nba_hoy.json"):
+            mtime = os.path.getmtime("datos_nba_hoy.json")
+            dt_utc = datetime.datetime.fromtimestamp(mtime, tz=datetime.timezone.utc)
+            dt_cot = dt_utc.astimezone(datetime.timezone(datetime.timedelta(hours=-5)))
+            return dt_cot.strftime("%Y-%m-%d"), dt_cot.strftime("%Y-%m-%d %I:%M %p COT")
     except Exception:
         pass
 
+    return None, "Desconocida"
+
+def cargar_datos_automatizados():
+    # 1. GitHub Contents API (entrega el archivo crudo al instante sin la caché CDN de 5 min)
+    url_api = "https://api.github.com/repos/yamidbadran0528-cpu/yz-quant-nba/contents/datos_nba_hoy.json?ref=main"
+    headers_api = {
+        "Accept": "application/vnd.github.raw+json",
+        "Cache-Control": "no-cache"
+    }
+    try:
+        res = requests.get(url_api, headers=headers_api, timeout=5)
+        if res.status_code == 200:
+            datos = res.json()
+            if isinstance(datos, list) and len(datos) > 0:
+                return pd.DataFrame(datos), "🟢 Sincronizado en vivo desde GitHub API"
+    except Exception:
+        pass
+
+    # 2. Archivo local del repositorio en Streamlit Cloud
     try:
         with open("datos_nba_hoy.json", "r", encoding="utf-8") as f:
             datos = json.load(f)
             if isinstance(datos, list) and len(datos) > 0:
-                return pd.DataFrame(datos), "🟡 Cargado desde almacenamiento local"
+                return pd.DataFrame(datos), "🟢 Sincronizado desde repositorio local"
+    except Exception:
+        pass
+
+    # 3. Último respaldo: raw.githubusercontent.com
+    try:
+        ts = int(time.time())
+        url_raw = f"https://raw.githubusercontent.com/yamidbadran0528-cpu/yz-quant-nba/main/datos_nba_hoy.json?t={ts}"
+        res = requests.get(url_raw, timeout=5)
+        if res.status_code == 200:
+            datos = res.json()
+            if isinstance(datos, list) and len(datos) > 0:
+                return pd.DataFrame(datos), "🟡 Cargado desde CDN respaldo"
     except Exception:
         pass
 
