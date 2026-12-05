@@ -1,0 +1,5 @@
+Fecha,Boleto,Jugador,Equipo,Rival,Mercado,Linea,Cuota,Stake,Proy_Modelo,Varianza_std,Prob_Estimada,Minutos_L10,Estado_Carga,Estabilidad
+2026-12-05,Combinada A,Cedric Coward,MEM,POR,PTS,15.5,1.58,1000,20.1,3.95,0.878,29.1,USAGE_AUTO,ALTA
+2026-12-05,Combinada A,Neemias Queta,BOS,DET,REB,5.5,1.35,1000,8.7,4.53,0.865,25.1,NORMAL,ALTA
+2026-12-05,Combinada B,Ausar Thompson,DET,BOS,AST,3.5,1.22,0,6.5,3.14,0.888,30.7,USAGE_AUTO,ALTA
+2026-12-05,Combinada B,Cam Spencer,MEM,POR,AST,4.5,1.70,0,6.6,6.89,0.787,27.2,USAGE_AUTO,ESTANDAR
