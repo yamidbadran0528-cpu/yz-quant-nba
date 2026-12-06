@@ -1,0 +1,7 @@
+Fecha,Boleto,Jugador,Equipo,Rival,Mercado,Linea,Cuota,Stake,Proy_Modelo,Varianza_std,Prob_Estimada,Minutos_L10,Estado_Carga,Estabilidad
+2026-12-06,Combinada A,Shai Gilgeous-Alexander,OKC,LAL,PTS,25.5,1.35,4500,34.4,3.69,0.992,36.0,NORMAL,ALTA
+2026-12-06,Combinada A,Karl-Anthony Towns,NY,WSH,PRA,29.5,1.18,4500,41.3,7.77,0.936,34.1,NORMAL,ALTA
+2026-12-06,Combinada A,Donovan Mitchell,CLE,ORL,PTS,19.5,1.30,4500,27.0,5.83,0.901,34.6,NORMAL,ALTA
+2026-12-06,Combinada B,Nikola Jokic,DEN,SAC,PRA,34.5,1.17,4500,45.8,7.52,0.934,37.7,NORMAL,ALTA
+2026-12-06,Combinada B,Luka Doncic,LAL,OKC,PTS,23.5,1.16,4500,33.6,6.96,0.927,36.6,NORMAL,ESTANDAR
+2026-12-06,Combinada B,Jusuf Nurkic,UTAH,MIL,AST,5.5,1.65,4500,8.8,2.63,0.872,20.2,NORMAL,ALTA
