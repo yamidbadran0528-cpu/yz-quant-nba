@@ -1,0 +1,7 @@
+Fecha,Boleto,Jugador,Equipo,Rival,Mercado,Linea,Cuota,Stake,Proy_Modelo,Varianza_std,Prob_Estimada,Minutos_L10,Estado_Carga,Estabilidad
+2026-12-07,Combinada A,Scottie Barnes,TOR,CHA,PRA,29.5,1.30,2000,45.4,8.73,0.966,36.7,USAGE_AUTO,ESTANDAR
+2026-12-07,Combinada A,Julius Randle,BKN,CHI,PTS,17.5,1.29,2000,26.2,5.38,0.947,34.3,USAGE_AUTO,ALTA
+2026-12-07,Combinada A,Zion Williamson,NO,GS,PTS,15.5,1.27,2000,23.3,5.40,0.926,33.6,NORMAL,ALTA
+2026-12-07,Combinada B,Davion Mitchell,MIA,IND,AST,4.5,1.03,0,9.3,3.84,0.954,36.1,NORMAL,ALTA
+2026-12-07,Combinada B,Immanuel Quickley,TOR,CHA,PRA,24.5,1.62,0,33.1,5.95,0.926,33.7,USAGE_AUTO,ALTA
+2026-12-07,Combinada B,Yves Missi,NO,GS,REB,5.5,1.50,0,9.5,2.50,0.911,22.4,NORMAL,ALTA
