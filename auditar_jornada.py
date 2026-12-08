@@ -128,7 +128,7 @@ def obtener_boxscores_fecha(fecha_yyyymmdd: str) -> tuple[dict, dict]:
 def auditar_picks(archivo_picks_dia: str, fecha_objetivo: str):
     """
     Cruza los picks guardados de una jornada contra los boxscores reales de ESPN,
-    actualiza bitacora_yz_quant.csv y ejecuta el diagnóstico estadístico estilo Fisher.
+    actualiza bitacora_yz_quant.csv y ejecuta el diagnóstico de calibración y Fisher.
     """
     df_picks = pd.read_csv(archivo_picks_dia)
     df_picks.columns = [c.strip() for c in df_picks.columns]
@@ -151,7 +151,7 @@ def auditar_picks(archivo_picks_dia: str, fecha_objetivo: str):
         mkt = str(row["Mercado"]).upper().strip()
         linea = float(row["Linea"])
         proy = float(row["Proy_Modelo"]) if pd.notna(row.get("Proy_Modelo")) else np.nan
-        std = max(float(row["Varianza_std"]), 2.5) if pd.notna(row.get("Varianza_std")) else 2.5
+        std = max(float(row["Varianza_std"]), 1.2) if pd.notna(row.get("Varianza_std")) else 5.0
         prob_est = float(row["Prob_Estimada"]) if pd.notna(row.get("Prob_Estimada")) else np.nan
 
         if mkt == "PTS":
@@ -213,7 +213,7 @@ def auditar_picks(archivo_picks_dia: str, fecha_objetivo: str):
     df_total.to_csv(ARCHIVO_BITACORA, index=False)
     print(f"[OK] {len(df_nuevo)} selecciones de {fecha_objetivo} auditadas en {ARCHIVO_BITACORA} (Total acumulado: {len(df_total)}).")
 
-    # --- DIAGNÓSTICO ESTADÍSTICO ESTILO FISHER ---
+    # --- DIAGNÓSTICO ESTADÍSTICO Y DE CALIBRACIÓN ACUMULADO ---
     n_total = len(df_total)
     if n_total >= 5:
         aciertos = int(df_total["Acierto"].sum())
@@ -230,17 +230,34 @@ def auditar_picks(archivo_picks_dia: str, fecha_objetivo: str):
             else f"⏳ Muestra en construcción (necesitas p < 0.05; actual p = {p_val:.4f})."
         )
 
-        print("\n--- RESUMEN DIAGNÓSTICO ACUMULADO (YZ QUANT NBA) ---")
+        print("\n--- RESUMEN DIAGNÓSTICO ACUMULADO (YZ QUANT NBA v2.0) ---")
         print(f"Aciertos Acumulados:   {aciertos}/{n_total} ({tasa_real*100:.1f}%)")
         print(f"Prob. Implícita Casa:  {prob_casa*100:.1f}% (Cuota media @{1/prob_casa:.2f})")
         print(f"Prob. Media Modelo:    {df_total['Prob_Estimada'].mean()*100:.1f}% | Brier Score: {df_total['Brier_Score'].mean():.4f}")
         print(f"Test Binomial Fisher:  Valor p = {p_val:.4f} -> {veredicto_h0}")
 
-        print("\n[Grupo Control vs. Intervención] USAGE AUTO (+8%) vs. NORMAL:")
-        print(df_total.groupby("Estado_Carga")[["Acierto", "Prob_Estimada", "Residuo_Z"]].mean().round(3))
+        # Auditoría de calibración por tramos
+        df_cal = df_total.dropna(subset=["Prob_Estimada"]).copy()
+        if not df_cal.empty:
+            df_cal["Tramo_Prob"] = pd.cut(df_cal["Prob_Estimada"], bins=[0.0, 0.80, 0.85, 0.90, 1.0])
+            print("\n[Curva de Calibración por Tramo de Probabilidad]:")
+            cal_tbl = df_cal.groupby("Tramo_Prob", observed=False).agg(
+                N=("Acierto", "count"),
+                Acierto_Real=("Acierto", "mean"),
+                Prob_Predicha=("Prob_Estimada", "mean"),
+                Residuo_Z=("Residuo_Z", "mean"),
+            )
+            print(cal_tbl.round(3))
 
-        print("\n[Análisis por Varianza] Estabilidad ALTA vs. ESTANDAR:")
-        print(df_total.groupby("Estabilidad")[["Acierto", "Prob_Estimada", "Residuo_Z"]].mean().round(3))
+        # Auditoría de reglas duras (Cuota >= 1.16 & Min_L10 >= 28.0)
+        df_reglas = df_total.dropna(subset=["Cuota", "Min_L10"]).copy()
+        if not df_reglas.empty:
+            cumple = df_reglas[(df_reglas["Cuota"] >= 1.16) & (df_reglas["Min_L10"] >= 28.0)]
+            if len(cumple) > 0:
+                print(
+                    f"\n[Cumplimiento Reglas Duras (Cuota >= @1.16 & Min >= 28)]: "
+                    f"{int(cumple['Acierto'].sum())}/{len(cumple)} ({cumple['Acierto'].mean()*100:.1f}%)"
+                )
 
         print("\n[Rendimiento por Mercado]:")
         print(df_total.groupby("Mercado")[["Acierto", "Prob_Estimada", "Residuo_Z"]].mean().round(3))
