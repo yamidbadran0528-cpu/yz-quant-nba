@@ -1,0 +1,4 @@
+Fecha,Boleto,Jugador,Equipo,Rival,Mercado,Linea,Cuota,Stake,Proy_Modelo,Varianza_std,Prob_Estimada,Minutos_L10,Estado_Carga,Estabilidad
+2026-12-08,Combinada A,Jalen Johnson,ATL,BOS,PRA,29.5,1.24,2337,41.0,7.52,0.937,34.5,USAGE_AUTO,ALTA
+2026-12-08,Combinada A,Stephon Castle,SA,MEM,PRA,24.5,1.40,2337,34.1,7.60,0.897,33.4,NORMAL,ALTA
+2026-12-08,Combinada A,Victor Wembanyama,SA,MEM,PTS,23.5,1.26,2337,35.9,8.89,0.918,33.9,NORMAL,ESTANDAR
