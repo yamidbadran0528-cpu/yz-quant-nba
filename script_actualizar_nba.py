@@ -10,7 +10,7 @@ import pandas as pd
 import requests
 
 # ==============================================================================
-# CONFIGURACIÓN GENERAL DEL SISTEMA YZ QUANT NBA
+# CONFIGURACIÓN GENERAL DEL SISTEMA YZ QUANT NBA (v2.0 CALIBRADO)
 # ==============================================================================
 ZONA_HORARIA = ZoneInfo("America/Bogota")
 HOY = datetime.now(ZONA_HORARIA).strftime("%Y-%m-%d")
@@ -23,11 +23,31 @@ HEADERS = {
 
 MIN_JUEGOS_L10_PARA_BOOST = 2
 MIN_MINUTOS_L10_PARA_BOOST = 18.0
-BOOST_PTS_PRA = 1.08
-BOOST_3PT = 1.05
-BOOST_REB = 1.08
-BOOST_AST = 1.08
 VENTANA_L10 = 10
+
+# Boosts recalibrados tras auditoría N=102 (evita sobreproyección en USAGE_AUTO)
+BOOST_PTS_PRA = 1.045
+BOOST_3PT = 1.030
+BOOST_REB = 1.040
+BOOST_AST = 1.040
+
+# Factores empíricos de corrección de sesgo por mercado (N=102)
+FACTOR_SESGO_PTS = 0.96
+FACTOR_SESGO_PRA = 0.96
+FACTOR_SESGO_REB = 0.91
+FACTOR_SESGO_AST = 0.90
+FACTOR_SESGO_3PT = 0.92
+
+# Penalización preventiva por riesgo de paliza (Blowout) según Spread de Vegas
+UMBRAL_SPREAD_BLOWOUT = 11.5
+FACTOR_DESCUENTO_BLOWOUT = 0.94  # -6% en volumen esperado si |Spread| >= 11.5
+
+# Priors estructurales para contracción bayesiana 50/50 de desviación estándar
+PRIOR_STD_PTS = 6.20
+PRIOR_STD_PRA = 8.50
+PRIOR_STD_REB = 2.50
+PRIOR_STD_AST = 2.30
+PRIOR_STD_3PT = 1.45
 
 
 def normalizar_texto(texto: str) -> str:
@@ -51,8 +71,17 @@ def obtener_json(url: str, params: dict = None, reintentos: int = 3) -> dict:
     return {}
 
 
+def extraer_spread_abs(spread_detalle: str) -> float:
+    if not spread_detalle or spread_detalle in ("N/D", "EVEN", "PK"):
+        return 0.0
+    try:
+        return abs(float(spread_detalle.split()[-1]))
+    except (ValueError, IndexError):
+        return 0.0
+
+
 def clasificar_contexto_vegas(total_ou, spread_detalle: str) -> str:
-    """Clasifica ritmo esperado (Over/Under) y riesgo de paliza (Spread >= 13.5)."""
+    """Clasifica ritmo esperado (Over/Under) y riesgo de paliza (|Spread| >= 11.5)."""
     etiquetas = []
 
     if isinstance(total_ou, (int, float)):
@@ -63,13 +92,11 @@ def clasificar_contexto_vegas(total_ou, spread_detalle: str) -> str:
         else:
             etiquetas.append(f"⚖️ MEDIO ({total_ou})")
 
-    if spread_detalle and spread_detalle not in ("N/D", "EVEN", "PK"):
-        try:
-            margen = abs(float(spread_detalle.split()[-1]))
-            if margen >= 13.5:
-                etiquetas.append(f"⚠️ PALIZA ({spread_detalle})")
-        except (ValueError, IndexError):
-            pass
+    margen = extraer_spread_abs(spread_detalle)
+    if margen >= UMBRAL_SPREAD_BLOWOUT:
+        etiquetas.append(f"⚠️ PALIZA ({spread_detalle})")
+    elif spread_detalle and spread_detalle != "N/D":
+        etiquetas.append(f"🎯 {spread_detalle}")
 
     return " | ".join(etiquetas) if etiquetas else "N/D"
 
@@ -100,6 +127,7 @@ def obtener_cartelera_hoy(fecha_yyyymmdd: str) -> list:
             if det_raw:
                 spread_detalle = str(det_raw)
 
+        spread_abs = extraer_spread_abs(spread_detalle)
         contexto_vegas = clasificar_contexto_vegas(total_ou, spread_detalle)
 
         partidos.append({
@@ -113,6 +141,7 @@ def obtener_cartelera_hoy(fecha_yyyymmdd: str) -> list:
             "away_name": away["team"]["displayName"],
             "total_ou": total_ou,
             "spread": spread_detalle,
+            "spread_abs": spread_abs,
             "contexto_vegas": contexto_vegas,
         })
     return partidos
@@ -120,8 +149,8 @@ def obtener_cartelera_hoy(fecha_yyyymmdd: str) -> list:
 
 def obtener_reporte_lesiones_roster(equipos_hoy: dict) -> dict:
     """
-    Lee lesiones directamente desde /teams/{team_id}/roster, donde ESPN sí
-    incluye el array 'injuries' por jugador con su estado real (Out, Questionable, Doubtful, Day-To-Day).
+    Lee lesiones directamente desde /teams/{team_id}/roster, donde ESPN
+    incluye el array 'injuries' por jugador con su estado real.
     """
     reporte = {}
     for abbr, team_id in equipos_hoy.items():
@@ -265,11 +294,6 @@ def evaluar_bajas_rotacion_l10(
     min_juegos: int = MIN_JUEGOS_L10_PARA_BOOST,
     min_minutos: float = MIN_MINUTOS_L10_PARA_BOOST,
 ) -> dict:
-    """
-    Evalúa en L10 qué bajas OUT son reales y detecta si además cayó:
-    - Un reboteador principal (>= 6.5 REB L10) -> activa boost de REB a compañeros reboteadores.
-    - Un generador principal (>= 5.0 AST L10) -> activa boost de AST a compañeros pasadores.
-    """
     if not lista_out or df_logs_equipo.empty:
         return {
             "aplica_boost_general": False,
@@ -305,15 +329,24 @@ def evaluar_bajas_rotacion_l10(
     }
 
 
-def clasificar_estabilidad(std_pts: float) -> str:
-    """Clasificación original de 2 niveles: ⭐ ALTA (<= 6.5) y ESTÁNDAR (> 6.5)."""
-    if std_pts <= 6.5:
+def contraer_varianza_bayesiana(serie: pd.Series, prior_std: float, piso_min: float) -> float:
+    """Combina 50% varianza empírica L10 + 50% prior estructural para evitar sobreconfianza."""
+    emp_raw = float(serie.std(ddof=1)) if len(serie) > 1 else prior_std
+    if np.isnan(emp_raw):
+        emp_raw = prior_std
+    emp_safe = max(emp_raw, piso_min)
+    return round(0.50 * emp_safe + 0.50 * prior_std, 2)
+
+
+def clasificar_estabilidad(std_pts_calibrada: float) -> str:
+    """Clasificación calibrada sobre dispersión contraída."""
+    if std_pts_calibrada <= 6.25:
         return "⭐ ALTA"
     return "ESTÁNDAR"
 
 
 def ejecutar_pipeline():
-    print(f"=== INICIANDO ACTUALIZACIÓN YZ QUANT NBA ({HOY}) ===")
+    print(f"=== INICIANDO ACTUALIZACIÓN YZ QUANT NBA v2.0 ({HOY}) ===")
     partidos = obtener_cartelera_hoy(FECHA_ESPN)
     if not partidos:
         print(f"[AVISO] No se encontraron partidos NBA programados para {HOY}.")
@@ -387,6 +420,13 @@ def ejecutar_pipeline():
     registros_json = []
 
     for p in partidos:
+        spread_abs = float(p.get("spread_abs", 0.0))
+        es_blowout_riesgo = spread_abs >= UMBRAL_SPREAD_BLOWOUT
+        mult_blowout = FACTOR_DESCUENTO_BLOWOUT if es_blowout_riesgo else 1.00
+
+        if es_blowout_riesgo:
+            print(f"[FILTRO BLOWOUT] {p['partido']} (Spread {p['spread']}): aplicando descuento preventivo -6% en volumen.")
+
         enfrentamientos = [
             (p["away_abbr"], f"@ {p['home_abbr']}", p["home_abbr"]),
             (p["home_abbr"], f"vs {p['away_abbr']}", p["away_abbr"]),
@@ -409,18 +449,16 @@ def ejecutar_pipeline():
 
             if info_les["OUT"] and not aplica_boost:
                 print(
-                    f"[FILTRO L10] {eq_abbr}: OUT en ESPN {info_les['OUT']} sin minutos recientes en L10 -> Boost +8% DESACTIVADO."
+                    f"[FILTRO L10] {eq_abbr}: OUT en ESPN {info_les['OUT']} sin minutos recientes en L10 -> Boost DESACTIVADO."
                 )
             elif aplica_boost:
                 print(
-                    f"[BOOST ACTIVO] {eq_abbr}: Baja real confirmada {bajas_confirmadas} -> +8% aplicado."
+                    f"[BOOST ACTIVO] {eq_abbr}: Baja real confirmada {bajas_confirmadas} -> +4.5% calibrado aplicado."
                 )
 
-            # Multiplicadores intactos para PTS / 3PT / PRA
             f_def = factor_def_equipo.get(rival_abbr, 1.00)
             multiplicador_def = 1.0 + (f_def - 1.0) * 0.50
 
-            # Multiplicadores calibrados por ritmo/oportunidad rival para REB y AST (amortiguados 50%)
             f_reb_rival = factor_reb_equipo.get(rival_abbr, 1.00)
             f_ast_rival = factor_ast_equipo.get(rival_abbr, 1.00)
             multiplicador_reb_rival = 1.0 + (f_reb_rival - 1.0) * 0.50
@@ -439,29 +477,38 @@ def ejecutar_pipeline():
                 es_rotacion_alta = grp["MIN"].mean() >= 24.0
                 tiene_boost = aplica_boost and es_rotacion_alta
 
-                # 1. Cálculos originales intactos (PTS, 3PT, PRA, Varianza, Estabilidad)
-                mult_pts_pra = (BOOST_PTS_PRA if tiene_boost else 1.0) * multiplicador_def
-                mult_3pt = (BOOST_3PT if tiene_boost else 1.0) * multiplicador_def
+                # 1. Proyecciones calibradas con corrección de sesgo y descuento blowout
+                mult_pts_pra = (BOOST_PTS_PRA if tiene_boost else 1.0) * multiplicador_def * mult_blowout
+                mult_3pt = (BOOST_3PT if tiene_boost else 1.0) * multiplicador_def * mult_blowout
 
-                pts_base = round(float(grp["PTS"].mean() * mult_pts_pra), 2)
-                tpt_base = round(float(grp["3PT"].mean() * mult_3pt), 2)
-                pra_base = round(float(grp["PRA"].mean() * mult_pts_pra), 2)
-                std_pts = round(max(float(grp["PTS"].std(ddof=1)), 2.5), 2)
+                pts_base = round(float(grp["PTS"].mean() * mult_pts_pra * FACTOR_SESGO_PTS), 2)
+                tpt_base = round(float(grp["3PT"].mean() * mult_3pt * FACTOR_SESGO_3PT), 2)
+                pra_base = round(float(grp["PRA"].mean() * mult_pts_pra * FACTOR_SESGO_PRA), 2)
                 tpa_prom = round(float(grp["3PA"].mean()), 1)
 
-                # 2. Nuevas proyecciones calibradas de REB y AST (ritmo rival + baja de rol específico)
                 reb_raw = float(grp["REB"].mean())
                 ast_raw = float(grp["AST"].mean())
 
                 tiene_boost_reb = es_rotacion_alta and boost_reb_rol and (reb_raw >= 5.0)
                 tiene_boost_ast = es_rotacion_alta and boost_ast_rol and (ast_raw >= 3.5)
 
-                reb_base = round(reb_raw * (BOOST_REB if tiene_boost_reb else 1.0) * multiplicador_reb_rival, 2)
-                ast_base = round(ast_raw * (BOOST_AST if tiene_boost_ast else 1.0) * multiplicador_ast_rival, 2)
-                std_reb = round(max(float(grp["REB"].std(ddof=1)), 1.0), 2)
-                std_ast = round(max(float(grp["AST"].std(ddof=1)), 1.0), 2)
+                reb_base = round(
+                    reb_raw * (BOOST_REB if tiene_boost_reb else 1.0) * multiplicador_reb_rival * mult_blowout * FACTOR_SESGO_REB,
+                    2,
+                )
+                ast_base = round(
+                    ast_raw * (BOOST_AST if tiene_boost_ast else 1.0) * multiplicador_ast_rival * mult_blowout * FACTOR_SESGO_AST,
+                    2,
+                )
 
-                usage_auto = "🚀 USAGE AUTO (+8%)" if tiene_boost else "🟢 NORMAL"
+                # 2. Varianzas reales con contracción bayesiana 50/50 por mercado
+                std_pts = contraer_varianza_bayesiana(grp["PTS"], PRIOR_STD_PTS, 2.5)
+                std_pra = contraer_varianza_bayesiana(grp["PRA"], PRIOR_STD_PRA, 3.5)
+                std_reb = contraer_varianza_bayesiana(grp["REB"], PRIOR_STD_REB, 1.2)
+                std_ast = contraer_varianza_bayesiana(grp["AST"], PRIOR_STD_AST, 1.2)
+                std_3pt = contraer_varianza_bayesiana(grp["3PT"], PRIOR_STD_3PT, 0.8)
+
+                usage_auto = "🚀 USAGE AUTO (+4.5%)" if tiene_boost else "🟢 NORMAL"
                 estabilidad = clasificar_estabilidad(std_pts)
 
                 registros_json.append({
@@ -475,6 +522,7 @@ def ejecutar_pipeline():
                     "Factor Ritmo AST": f_ast_rival,
                     "Total_Partido_OU": p["total_ou"],
                     "Spread": p["spread"],
+                    "Spread_Abs": spread_abs,
                     "Contexto_Vegas": p["contexto_vegas"],
                     "Minutos L10": min_l10,
                     "PTS Base": pts_base,
@@ -483,8 +531,10 @@ def ejecutar_pipeline():
                     "REB Base": reb_base,
                     "AST Base": ast_base,
                     "Varianza (std)": std_pts,
+                    "Varianza PRA (std)": std_pra,
                     "Varianza REB (std)": std_reb,
                     "Varianza AST (std)": std_ast,
+                    "Varianza 3PT (std)": std_3pt,
                     "Estabilidad": estabilidad,
                     "3PA (Intentos)": tpa_prom,
                     "Fecha_Actualizacion": HOY,
