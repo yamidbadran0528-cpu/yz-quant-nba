@@ -22,18 +22,44 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-def calcular_poisson_over(promedio: float, linea: float) -> float:
-    k = math.floor(linea)
+PROB_MAX_CAP = 0.92      # Techo anti-sobreconfianza calibrado (N=102)
+CUOTA_MIN_REGLA = 1.16   # Piso duro: < @1.16 tiene -16.3 pp de EV negativo histórico
+MINUTOS_MIN_REGLA = 28.0 # Piso duro: < 28 min tiene alto riesgo de rotación
+
+def calcular_negbin_over(promedio: float, std: float, linea: float) -> float:
+    """
+    Calcula P(X > linea) usando Binomial Negativa (absorbe sobredispersión en REB/AST/3PT).
+    Si la varianza no supera la media (var <= mu * 1.05), cae limpiamente a Poisson.
+    """
+    mu = max(float(promedio), 0.1)
+    var = max(float(std) ** 2, mu)
+    k_max = math.floor(linea)
+
+    if var <= mu * 1.05:
+        prob_acumulada = 0.0
+        for i in range(k_max + 1):
+            prob_acumulada += (math.pow(mu, i) * math.exp(-mu)) / math.factorial(i)
+        return max(0.0, min(PROB_MAX_CAP, 1.0 - prob_acumulada))
+
+    r = (mu * mu) / (var - mu)
+    p = r / (r + mu)
     prob_acumulada = 0.0
-    for i in range(k + 1):
-        prob_acumulada += (math.pow(promedio, i) * math.exp(-promedio)) / math.factorial(i)
-    return max(0.0, min(1.0, 1.0 - prob_acumulada))
+    for k in range(k_max + 1):
+        log_pmf = (
+            math.lgamma(k + r)
+            - math.lgamma(k + 1)
+            - math.lgamma(r)
+            + r * math.log(p)
+            + k * math.log(1.0 - p)
+        )
+        prob_acumulada += math.exp(log_pmf)
+    return max(0.0, min(PROB_MAX_CAP, 1.0 - prob_acumulada))
 
 def calcular_normal_over(promedio: float, std: float, linea: float) -> float:
     std_safe = max(float(std), 2.5)
     z = (linea - promedio) / (std_safe * math.sqrt(2.0))
     prob_acumulada = 0.5 * (1.0 + math.erf(z))
-    return max(0.0, min(1.0, 1.0 - prob_acumulada))
+    return max(0.0, min(PROB_MAX_CAP, 1.0 - prob_acumulada))
 
 def obtener_ultima_actualizacion_github():
     url_commits = "https://api.github.com/repos/yamidbadran0528-cpu/yz-quant-nba/commits?path=datos_nba_hoy.json&page=1&per_page=1"
@@ -59,7 +85,6 @@ def obtener_ultima_actualizacion_github():
     return None, "Desconocida"
 
 def cargar_datos_automatizados():
-    # 1. GitHub Contents API (entrega el archivo crudo al instante sin la caché CDN de 5 min)
     url_api = "https://api.github.com/repos/yamidbadran0528-cpu/yz-quant-nba/contents/datos_nba_hoy.json?ref=main"
     headers_api = {
         "Accept": "application/vnd.github.raw+json",
@@ -74,7 +99,6 @@ def cargar_datos_automatizados():
     except Exception:
         pass
 
-    # 2. Archivo local del repositorio en Streamlit Cloud
     try:
         with open("datos_nba_hoy.json", "r", encoding="utf-8") as f:
             datos = json.load(f)
@@ -83,7 +107,6 @@ def cargar_datos_automatizados():
     except Exception:
         pass
 
-    # 3. Último respaldo: raw.githubusercontent.com
     try:
         ts = int(time.time())
         url_raw = f"https://raw.githubusercontent.com/yamidbadran0528-cpu/yz-quant-nba/main/datos_nba_hoy.json?t={ts}"
@@ -98,7 +121,7 @@ def cargar_datos_automatizados():
     return pd.DataFrame(), "⚠️ Esperando sincronización del Workflow"
 
 # --- BARRA LATERAL ---
-st.sidebar.header("🎛️ Panel de Control")
+st.sidebar.header("🎛️ Panel de Control (v2.0)")
 
 if st.sidebar.button("🔄 Recargar Datos de Hoy", use_container_width=True):
     st.cache_data.clear()
@@ -113,8 +136,8 @@ linea_evaluada_pts = st.sidebar.selectbox(
 
 linea_evaluada_pra = st.sidebar.selectbox(
     "Línea PRA (Pisos Rushbet 5 en 5)",
-    [29.5, 34.5, 39.5],
-    index=1,
+    [24.5, 29.5, 34.5, 39.5],
+    index=2,
     format_func=lambda x: f">{x} PRA ({int(x + 0.5)}+)"
 )
 
@@ -132,13 +155,14 @@ linea_evaluada_ast = st.sidebar.selectbox(
     format_func=lambda x: f">{x} AST ({int(x + 0.5)}+)"
 )
 
-min_minutos = st.sidebar.slider("Minutos Mínimos Promedio", 15, 36, 20)
+min_minutos = st.sidebar.slider("Minutos Mínimos Promedio (Regla >=28)", 15, 36, 28)
 solo_alta_estabilidad = st.sidebar.checkbox("Mostrar solo estabilidad ⭐ ALTA", False)
-ocultar_gtd = st.sidebar.checkbox("Ocultar jugadores en duda (🟡 GTD)", False)
+ocultar_gtd = st.sidebar.checkbox("Ocultar jugadores en duda (🟡 GTD)", True)
+ocultar_blowouts = st.sidebar.checkbox("Ocultar partidos con riesgo de paliza (⚠️)", False)
 filtro_volumen_3pt = st.sidebar.checkbox("Filtrar tiradores con al menos 5.5 intentos (3PA)", False)
 
 # --- CABECERA PRINCIPAL ---
-st.title("🤖 YZ Quant NBA — Platform (+EV)")
+st.title("🤖 YZ Quant NBA — Platform (+EV v2.0)")
 
 now_utc = datetime.datetime.now(datetime.timezone.utc)
 now_cot = now_utc.astimezone(datetime.timezone(datetime.timedelta(hours=-5)))
@@ -148,7 +172,7 @@ df_raw, estado_conexion = cargar_datos_automatizados()
 fecha_commit_dia, fecha_commit_full = obtener_ultima_actualizacion_github()
 fecha_archivo = fecha_commit_dia if fecha_commit_dia else fecha_hoy_str
 
-st.caption(f"{estado_conexion} | Última actualización de datos: {fecha_commit_full} | Hoy: {fecha_hoy_str}")
+st.caption(f"{estado_conexion} | Última actualización: {fecha_commit_full} | Hoy: {fecha_hoy_str} | Techo Prob: 92.0%")
 
 if fecha_commit_dia and fecha_commit_dia != fecha_hoy_str:
     st.warning(
@@ -203,11 +227,11 @@ for _, fila in df_raw.iterrows():
         f_usage_ast = 1.00
         descanso_str = usage_auto_raw
     elif fila['Equipo'] in equipos_con_baja_manual and fila['Equipo'] != "NBA Team":
-        f_usage_pts = 1.08
-        f_usage_3pt = 1.05
-        f_usage_reb = 1.08 if (fila['Equipo'] in equipos_baja_reb_manual and reb_base_val >= 5.0) else 1.00
-        f_usage_ast = 1.08 if (fila['Equipo'] in equipos_baja_ast_manual and ast_base_val >= 3.5) else 1.00
-        descanso_str = "🚀 USAGE MANUAL (+8%)"
+        f_usage_pts = 1.045
+        f_usage_3pt = 1.030
+        f_usage_reb = 1.040 if (fila['Equipo'] in equipos_baja_reb_manual and reb_base_val >= 5.0) else 1.00
+        f_usage_ast = 1.040 if (fila['Equipo'] in equipos_baja_ast_manual and ast_base_val >= 3.5) else 1.00
+        descanso_str = "🚀 USAGE MANUAL (+4.5%)"
     else:
         f_usage_pts = 1.00
         f_usage_3pt = 1.00
@@ -220,13 +244,18 @@ for _, fila in df_raw.iterrows():
     pra_proj = fila['PRA Base'] * f_usage_pts
     reb_proj = reb_base_val * f_usage_reb
     ast_proj = ast_base_val * f_usage_ast
-    std_val = float(fila['Varianza (std)'])
 
-    prob_pts = calcular_normal_over(pts_proj, std_val, linea_evaluada_pts)
-    prob_3pt = calcular_poisson_over(triples_proj, 1.5)
-    prob_pra = calcular_normal_over(pra_proj, std_val, linea_evaluada_pra)
-    prob_reb = calcular_poisson_over(reb_proj, linea_evaluada_reb)
-    prob_ast = calcular_poisson_over(ast_proj, linea_evaluada_ast)
+    std_pts = float(fila['Varianza (std)'])
+    std_pra = float(fila.get('Varianza PRA (std)', round(std_pts * 1.30, 2)))
+    std_reb = float(fila.get('Varianza REB (std)', 2.5))
+    std_ast = float(fila.get('Varianza AST (std)', 2.3))
+    std_3pt = float(fila.get('Varianza 3PT (std)', 1.45))
+
+    prob_pts = calcular_normal_over(pts_proj, std_pts, linea_evaluada_pts)
+    prob_3pt = calcular_negbin_over(triples_proj, std_3pt, 1.5)
+    prob_pra = calcular_normal_over(pra_proj, std_pra, linea_evaluada_pra)
+    prob_reb = calcular_negbin_over(reb_proj, std_reb, linea_evaluada_reb)
+    prob_ast = calcular_negbin_over(ast_proj, std_ast, linea_evaluada_ast)
 
     colchon_pts = pts_proj - linea_evaluada_pts
 
@@ -234,6 +263,7 @@ for _, fila in df_raw.iterrows():
         'Jugador': j_nombre,
         'Equipo': fila['Equipo'],
         'Rival (Hoy)': fila.get('Rival', 'N/A'),
+        'Contexto Vegas': fila.get('Contexto_Vegas', 'N/D'),
         'Estado ESPN': estado_espn_label,
         'Factor Defensivo': f"{fila.get('Factor Defensivo', 1.0):.2f}x",
         'Minutos L10': fila['Minutos L10'],
@@ -251,35 +281,44 @@ for _, fila in df_raw.iterrows():
         f'Prob >{linea_evaluada_reb} REB (%)': round(prob_reb * 100, 1),
         'AST Prom': round(ast_proj, 1),
         f'Prob >{linea_evaluada_ast} AST (%)': round(prob_ast * 100, 1),
-        'Varianza (std)': std_val
+        'Varianza (std)': std_pts,
+        'Varianza PRA (std)': std_pra,
+        'Varianza REB (std)': std_reb,
+        'Varianza AST (std)': std_ast,
     })
 
 df_data = pd.DataFrame(procesados)
-
-col1, col2, col3 = st.columns(3)
-col1.metric("Jugadores Monitoreados", f"{len(df_data)}")
-top_pick = df_data.sort_values(by=f'Prob >{linea_evaluada_pts} PTS (%)', ascending=False).iloc[0]
-col2.metric(f"Top Anotación (>{linea_evaluada_pts})", f"{top_pick['Jugador']}", f"{top_pick[f'Prob >{linea_evaluada_pts} PTS (%)']}% Prob (Normal)")
-top_3pt = df_data.sort_values(by='Prob >1.5 Triples (%)', ascending=False).iloc[0]
-col3.metric("Top Triples (>1.5 3PT)", f"{top_3pt['Jugador']}", f"{top_3pt['Prob >1.5 Triples (%)']}% Prob (Poisson)")
-
-st.markdown("---")
 
 df_filtrado = df_data[df_data['Minutos L10'] >= min_minutos]
 if solo_alta_estabilidad:
     df_filtrado = df_filtrado[df_filtrado['Estabilidad'] == "⭐ ALTA"]
 if ocultar_gtd:
     df_filtrado = df_filtrado[df_filtrado['Estado ESPN'] == "🟢 ACTIVO"]
+if ocultar_blowouts:
+    df_filtrado = df_filtrado[~df_filtrado['Contexto Vegas'].str.contains("PALIZA", na=False)]
 if filtro_volumen_3pt:
     df_filtrado = df_filtrado[df_filtrado['3PA (Intentos)'] >= 5.5]
+
+if df_filtrado.empty:
+    st.warning("⚠️ Ningún jugador cumple los filtros actuales. Reduce el mínimo de minutos en la barra lateral.")
+    st.stop()
+
+col1, col2, col3 = st.columns(3)
+col1.metric("Jugadores Filtrados", f"{len(df_filtrado)} / {len(df_data)}")
+top_pick = df_filtrado.sort_values(by=f'Prob >{linea_evaluada_pts} PTS (%)', ascending=False).iloc[0]
+col2.metric(f"Top Anotación (>{linea_evaluada_pts})", f"{top_pick['Jugador']}", f"{top_pick[f'Prob >{linea_evaluada_pts} PTS (%)']}% Prob (Calibrada)")
+top_pra = df_filtrado.sort_values(by=f'Prob >{linea_evaluada_pra} PRA (%)', ascending=False).iloc[0]
+col3.metric(f"Top PRA (>{linea_evaluada_pra})", f"{top_pra['Jugador']}", f"{top_pra[f'Prob >{linea_evaluada_pra} PRA (%)']}% Prob (Calibrada)")
+
+st.markdown("---")
 
 st.subheader("📊 Ranking de Valor Esperado Calibrado (+EV)")
 criterio_orden = st.radio(
     "Ordenar por:",
     [
         f"Puntos (>{linea_evaluada_pts} PTS)",
-        "Triples (>1.5 3PT)",
         f"PRA (>{linea_evaluada_pra} PRA)",
+        "Triples (>1.5 3PT)",
         f"Rebotes (>{linea_evaluada_reb} REB)",
         f"Asistencias (>{linea_evaluada_ast} AST)"
     ],
@@ -288,10 +327,10 @@ criterio_orden = st.radio(
 
 if criterio_orden == f"Puntos (>{linea_evaluada_pts} PTS)":
     df_mostrar = df_filtrado.sort_values(by=f'Prob >{linea_evaluada_pts} PTS (%)', ascending=False)
-elif criterio_orden == "Triples (>1.5 3PT)":
-    df_mostrar = df_filtrado.sort_values(by='Prob >1.5 Triples (%)', ascending=False)
 elif criterio_orden == f"PRA (>{linea_evaluada_pra} PRA)":
     df_mostrar = df_filtrado.sort_values(by=f'Prob >{linea_evaluada_pra} PRA (%)', ascending=False)
+elif criterio_orden == "Triples (>1.5 3PT)":
+    df_mostrar = df_filtrado.sort_values(by='Prob >1.5 Triples (%)', ascending=False)
 elif criterio_orden == f"Rebotes (>{linea_evaluada_reb} REB)":
     df_mostrar = df_filtrado.sort_values(by=f'Prob >{linea_evaluada_reb} REB (%)', ascending=False)
 else:
@@ -301,8 +340,8 @@ st.dataframe(
     df_mostrar,
     column_config={
         f"Prob >{linea_evaluada_pts} PTS (%)": st.column_config.ProgressColumn(f"Prob >{linea_evaluada_pts} PTS", format="%.1f%%", min_value=0, max_value=100),
-        "Prob >1.5 Triples (%)": st.column_config.ProgressColumn("Prob >1.5 Triples", format="%.1f%%", min_value=0, max_value=100),
         f"Prob >{linea_evaluada_pra} PRA (%)": st.column_config.ProgressColumn(f"Prob >{linea_evaluada_pra} PRA", format="%.1f%%", min_value=0, max_value=100),
+        "Prob >1.5 Triples (%)": st.column_config.ProgressColumn("Prob >1.5 Triples", format="%.1f%%", min_value=0, max_value=100),
         f"Prob >{linea_evaluada_reb} REB (%)": st.column_config.ProgressColumn(f"Prob >{linea_evaluada_reb} REB", format="%.1f%%", min_value=0, max_value=100),
         f"Prob >{linea_evaluada_ast} AST (%)": st.column_config.ProgressColumn(f"Prob >{linea_evaluada_ast} AST", format="%.1f%%", min_value=0, max_value=100),
     },
@@ -310,15 +349,15 @@ st.dataframe(
     hide_index=True
 )
 
-# --- SIMULADOR MANUAL INTERACTIVO ---
+# --- SIMULADOR MANUAL INTERACTIVO CON REGLAS DURAS ---
 st.markdown("---")
-st.subheader("🧮 Simulador de Combinada Manual (+EV)")
-st.caption("Selecciona jugador, mercado y cuota real de Rushbet para auditar el boleto.")
+st.subheader("🧮 Simulador de Combinada Calibrada (+EV)")
+st.caption("Por defecto arma combinada de 2 piernas (mayor tasa de acierto neto). Valida automáticamente reglas de cuota >= @1.16 y riesgo de paliza.")
 
 opciones_mercado = [
     f"Puntos (>{linea_evaluada_pts})",
-    "Triples (>1.5)",
     f"PRA (>{linea_evaluada_pra})",
+    "Triples (>1.5)",
     f"Rebotes (>{linea_evaluada_reb})",
     f"Asistencias (>{linea_evaluada_ast})"
 ]
@@ -327,10 +366,10 @@ def obtener_prob_seleccion(df_ref, jugador, mercado):
     fila_j = df_ref[df_ref['Jugador'] == jugador].iloc[0]
     if mercado.startswith("Puntos"):
         return fila_j[f'Prob >{linea_evaluada_pts} PTS (%)'] / 100.0
-    elif mercado.startswith("Triples"):
-        return fila_j['Prob >1.5 Triples (%)'] / 100.0
     elif mercado.startswith("PRA"):
         return fila_j[f'Prob >{linea_evaluada_pra} PRA (%)'] / 100.0
+    elif mercado.startswith("Triples"):
+        return fila_j['Prob >1.5 Triples (%)'] / 100.0
     elif mercado.startswith("Rebotes"):
         return fila_j[f'Prob >{linea_evaluada_reb} REB (%)'] / 100.0
     else:
@@ -342,15 +381,15 @@ col_c1, col_c2, col_c3 = st.columns(3)
 with col_c1:
     j1 = st.selectbox("Selección 1 (Jugador)", jugadores_lista, index=0)
     m1 = st.selectbox("Mercado 1", opciones_mercado, index=0)
-    c1 = st.number_input(f"Cuota Rushbet ({j1[:10]}...)", min_value=1.01, value=1.28, step=0.01)
+    c1 = st.number_input(f"Cuota Rushbet ({j1[:12]})", min_value=1.01, value=1.40, step=0.01)
 with col_c2:
     j2 = st.selectbox("Selección 2 (Jugador)", jugadores_lista, index=min(1, len(jugadores_lista)-1))
     m2 = st.selectbox("Mercado 2", opciones_mercado, index=0)
-    c2 = st.number_input(f"Cuota Rushbet ({j2[:10]}...)", min_value=1.01, value=1.28, step=0.01)
+    c2 = st.number_input(f"Cuota Rushbet ({j2[:12]})", min_value=1.01, value=1.43, step=0.01)
 with col_c3:
-    j3 = st.selectbox("Selección 3 (Jugador - Opcional)", ["-- Ninguno --"] + jugadores_lista, index=min(2, len(jugadores_lista)))
+    j3 = st.selectbox("Selección 3 (Opcional — 3+ partidos)", ["-- Ninguno --"] + jugadores_lista, index=0)
     m3 = st.selectbox("Mercado 3", opciones_mercado, index=0) if j3 != "-- Ninguno --" else ""
-    c3 = st.number_input("Cuota Rushbet (Tercer Logro)", min_value=1.01, value=1.28, step=0.01) if j3 != "-- Ninguno --" else 1.0
+    c3 = st.number_input("Cuota Rushbet (Tercer Logro)", min_value=1.01, value=1.25, step=0.01) if j3 != "-- Ninguno --" else 1.0
 
 p1 = obtener_prob_seleccion(df_mostrar, j1, m1)
 p2 = obtener_prob_seleccion(df_mostrar, j2, m2)
@@ -358,13 +397,37 @@ p3 = obtener_prob_seleccion(df_mostrar, j3, m3) if j3 != "-- Ninguno --" else 1.
 
 cuota_total = c1 * c2 * c3
 prob_real = p1 * p2 * p3
-prob_rushbet = 1.0 / cuota_total
-ev_margin = (prob_real - prob_rushbet) * 100
+cuota_min_ev = (1.0 / prob_real) if prob_real > 0 else 99.0
+ev_real_pct = (prob_real * cuota_total - 1.0) * 100.0
+
+# Alertas automáticas de Guardrails
+alertas = []
+selecciones_activas = [(j1, c1), (j2, c2)] + ([(j3, c3)] if j3 != "-- Ninguno --" else [])
+partidos_vistos = []
+
+for jug_sel, cuota_sel in selecciones_activas:
+    row_sel = df_mostrar[df_mostrar['Jugador'] == jug_sel].iloc[0]
+    if cuota_sel < CUOTA_MIN_REGLA:
+        alertas.append(f"⚠️ **{jug_sel} (@{cuota_sel:.2f})**: cuota inferior a `@1.16` (históricamente `-16.3 pp` de EV negativo).")
+    if float(row_sel['Minutos L10']) < MINUTOS_MIN_REGLA:
+        alertas.append(f"⚠️ **{jug_sel} ({row_sel['Minutos L10']} min)**: por debajo del piso seguro de `28.0 min`.")
+    if "PALIZA" in str(row_sel['Contexto Vegas']):
+        alertas.append(f"⚠️ **{jug_sel}**: partido con alerta de paliza (`{row_sel['Contexto Vegas']}`).")
+
+    eq_a = str(row_sel['Equipo']).strip()
+    eq_b = str(row_sel['Rival (Hoy)']).replace("@", "").replace("vs", "").strip()
+    game_key = "-".join(sorted([eq_a, eq_b]))
+    if game_key in partidos_vistos:
+        alertas.append(f"⚠️ **Correlación SGP ({game_key})**: dos piernas en el mismo partido sufren recorte de multiplicador (~8-10%) en Rushbet.")
+    partidos_vistos.append(game_key)
+
+for al in alertas:
+    st.warning(al)
 
 col_res1, col_res2, col_res3 = st.columns(3)
-col_res1.metric("Cuota Combinada Real", f"@{cuota_total:.2f}")
-col_res2.metric("Probabilidad Calibrada Acumulada", f"{prob_real*100:.1f}%")
-col_res3.metric("Ventaja Matemática REAL (+EV)", f"{ev_margin:+.1f}%", delta_color="normal" if ev_margin > 0 else "inverse")
+col_res1.metric("Cuota Combinada", f"@{cuota_total:.2f}", f"Mínima +EV: @{cuota_min_ev:.2f}")
+col_res2.metric("Probabilidad Calibrada Conjunta", f"{prob_real*100:.1f}%")
+col_res3.metric("Valor Esperado REAL (EV)", f"{ev_real_pct:+.1f}%", delta_color="normal" if ev_real_pct > 0 else "inverse")
 
 # --- BOTÓN DE DESCARGA CSV NATIVO AL FINAL ---
 st.markdown("---")
