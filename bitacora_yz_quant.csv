@@ -101,3 +101,6 @@ Fecha,Jugador,Equipo,Mercado,Linea,Cuota,Proy_Modelo,Val_Obs,Acierto,Prob_Estima
 2026-12-07,Davion Mitchell,MIA,AST,4.5,1.03,9.3,8.0,1,0.954,0.0021,36.1,34.0,-2.1,-28,1,11.0,3.0,6.0,NORMAL,ALTA,-0.34,Combinada B,0.0
 2026-12-07,Immanuel Quickley,TOR,PRA,24.5,1.62,33.1,22.0,0,0.926,0.8575,33.7,32.0,-1.7,6,0,13.0,7.0,1.0,USAGE_AUTO,ALTA,-1.87,Combinada B,0.0
 2026-12-07,Yves Missi,NO,REB,5.5,1.5,9.5,5.0,0,0.911,0.8299,22.4,13.0,-9.4,-1,0,2.0,0.0,2.0,NORMAL,ALTA,-1.8,Combinada B,0.0
+2026-12-08,Jalen Johnson,ATL,PRA,29.5,1.24,41.0,25.0,0,0.937,0.878,34.5,37.0,2.5,-14,0,14.0,5.0,3.0,USAGE_AUTO,ALTA,-2.13,Combinada A,2337.0
+2026-12-08,Stephon Castle,SA,PRA,24.5,1.4,34.1,28.0,1,0.897,0.0106,33.4,32.0,-1.4,18,1,12.0,6.0,11.0,NORMAL,ALTA,-0.8,Combinada A,2337.0
+2026-12-08,Victor Wembanyama,SA,PTS,23.5,1.26,35.9,35.0,1,0.918,0.0067,33.9,35.0,1.1,18,1,24.0,9.0,11.0,NORMAL,ESTANDAR,-0.1,Combinada A,2337.0
