@@ -1,0 +1,5 @@
+Fecha,Boleto,Jugador,Equipo,Mercado,Linea,Cuota,Stake,Proy_Modelo,Varianza_std,Prob_Estimada,Minutos_L10,Estado_Carga,Estabilidad
+2026-12-10,Combinada A,Shai Gilgeous-Alexander,OKC,PTS,25.5,1.37,5000,31.6,5.60,0.8620,35.9,NORMAL,ALTA
+2026-12-10,Combinada A,Scottie Barnes,TOR,PTS,25.5,1.56,5000,35.9,8.16,0.8988,37.0,USAGE_AUTO,ESTANDAR
+2026-12-10,Combinada B,Donovan Mitchell,CLE,PTS,21.5,1.43,5000,27.9,5.99,0.8573,35.0,NORMAL,ALTA
+2026-12-10,Combinada B,Julius Randle,BKN,PTS,19.5,1.50,5000,24.8,5.76,0.8212,34.3,USAGE_AUTO,ALTA
