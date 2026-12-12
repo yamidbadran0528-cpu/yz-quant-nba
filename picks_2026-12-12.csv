@@ -1,0 +1,5 @@
+Fecha,Boleto,Jugador,Equipo,Mercado,Linea,Cuota,Stake,Proy_Modelo,Varianza_std,Prob_Estimada,Minutos_L10,Estado_Carga,Estabilidad
+2026-12-12,Paper Doble A,Keyonte George,UTAH,PTS,17.5,1.58,0,22.3,6.39,0.7737,36.3,USAGE_AUTO,ESTANDAR
+2026-12-12,Paper Doble A,Donovan Mitchell,CLE,PTS,21.5,1.37,0,26.8,6.15,0.8056,34.4,NORMAL,ALTA
+2026-12-12,Paper Doble B,Trae Young,WSH,3PT,1.5,1.42,0,2.8,1.45,0.7689,32.3,NORMAL,ALTA
+2026-12-12,Paper Doble B,Karl-Anthony Towns,NY,PTS,19.5,1.76,0,22.5,6.44,0.6793,33.1,NORMAL,ESTANDAR
