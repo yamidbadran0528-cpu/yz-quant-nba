@@ -1,0 +1,5 @@
+Fecha,Boleto,Jugador,Equipo,Mercado,Linea,Cuota,Stake,Proy_Modelo,Varianza_std,Prob_Estimada,Minutos_L10,Estado_Carga,Estabilidad
+2026-12-14,Paper Doble A,Scottie Barnes,TOR,PTS,25.5,1.87,0,35.0,7.92,0.8850,37.4,USAGE_AUTO,ESTANDAR
+2026-12-14,Paper Doble A,Zion Williamson,NO,PTS,19.5,1.56,0,24.6,5.70,0.8150,35.9,NORMAL,ALTA
+2026-12-14,Paper Doble B,Anthony Davis,WSH,REB,8.5,1.44,0,11.0,2.61,0.7680,35.3,NORMAL,ESTANDAR
+2026-12-14,Paper Doble B,Desmond Bane,ORL,3PT,2.5,1.42,0,4.1,1.45,0.7760,34.0,USAGE_AUTO,ALTA
