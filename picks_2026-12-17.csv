@@ -1,0 +1,5 @@
+Fecha,Boleto,Jugador,Equipo,Mercado,Linea,Cuota,Stake,Proy_Modelo,Varianza_std,Prob_Estimada,Minutos_L10,Estado_Carga,Estabilidad
+2026-12-17,Paper Doble A,LeBron James,PHI,3PT,1.5,1.83,0,2.8,1.45,0.7689,32.5,USAGE_AUTO,ALTA
+2026-12-17,Paper Doble A,Ivica Zubac,IND,REB,7.5,1.17,0,11.5,3.23,0.8863,28.0,USAGE_AUTO,ESTANDAR
+2026-12-17,Paper Doble B,Cooper Flagg,DAL,PTS,23.5,1.45,0,28.7,6.48,0.7889,36.8,USAGE_AUTO,ESTANDAR
+2026-12-17,Paper Doble B,Dyson Daniels,ATL,REB,6.5,1.37,0,8.7,2.93,0.7645,34.2,USAGE_AUTO,ALTA
