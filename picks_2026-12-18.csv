@@ -1,0 +1,5 @@
+Fecha,Boleto,Jugador,Equipo,Mercado,Linea,Cuota,Stake,Proy_Modelo,Varianza_std,Prob_Estimada,Minutos_L10,Estado_Carga,Estabilidad
+2026-12-18,Paper Doble A,Immanuel Quickley,TOR,AST,6.5,1.60,0,9.2,3.13,0.8022,32.9,USAGE_AUTO,ALTA
+2026-12-18,Paper Doble A,Shai Gilgeous-Alexander,OKC,PRA,34.5,1.30,0,40.3,6.72,0.8060,35.4,USAGE_AUTO,ALTA
+2026-12-18,Paper Doble B,Zion Williamson,NO,PTS,21.5,1.53,0,25.7,5.47,0.7787,35.6,NORMAL,ALTA
+2026-12-18,Paper Doble B,Donovan Mitchell,CLE,PTS,19.5,1.43,0,24.6,6.06,0.8000,35.1,NORMAL,ALTA
