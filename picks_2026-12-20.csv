@@ -1,0 +1,5 @@
+Fecha,Jugador,Equipo,Mercado,Linea,Cuota,Proy_Modelo,Val_Obs,Acierto,Prob_Estimada,Brier_Score,Min_L10,Min_Obs,Diff_Min,Margen_Partido,Blowout_15plus,FGA_Obs,3PA_Obs,FTA_Obs,Estado_Carga,Estabilidad,Residuo_Z,Boleto,Stake
+2026-12-20,Immanuel Quickley,TOR,AST,6.5,1.49,8.2,,,0.6879,,33.6,,,,,,,,USAGE_AUTO,ESTANDAR,,Paper Doble A,0.0
+2026-12-20,Donovan Mitchell,CLE,PTS,21.5,1.38,26.2,,,0.7818,,34.9,,,,,,,,NORMAL,ALTA,,Paper Doble A,0.0
+2026-12-20,Victor Wembanyama,SA,PTS,29.5,1.66,35.8,,,0.8387,,34.1,,,,,,,,USAGE_AUTO,ESTANDAR,,Paper Doble B,0.0
+2026-12-20,Brandin Podziemski,GS,3PT,1.5,1.35,2.8,,,0.7689,,34.2,,,,,,,,NORMAL,ESTANDAR,,Paper Doble B,0.0
