@@ -1,0 +1,5 @@
+Fecha,Jugador,Equipo,Mercado,Linea,Cuota,Proy_Modelo,Val_Obs,Acierto,Prob_Estimada,Brier_Score,Min_L10,Min_Obs,Diff_Min,Margen_Partido,Blowout_15plus,FGA_Obs,3PA_Obs,FTA_Obs,Estado_Carga,Estabilidad,Residuo_Z,Boleto,Stake
+2026-12-22,Trae Young,WSH,3PT,1.5,1.49,2.8,,,0.7689,,33.1,,,,,,,,NORMAL,ALTA,,Paper Doble A,0.0
+2026-12-22,Cooper Flagg,DAL,AST,7.5,1.45,9.6,,,0.7416,,37.3,,,,,,,,USAGE_AUTO,ESTANDAR,,Paper Doble A,0.0
+2026-12-22,Anthony Davis,WSH,REB,9.5,1.53,11.9,,,0.7488,,35.8,,,,,,,,NORMAL,ESTANDAR,,Paper Doble B,0.0
+2026-12-22,Daniss Jenkins,DET,3PT,1.5,1.43,2.8,,,0.7689,,33.3,,,,,,,,NORMAL,ESTANDAR,,Paper Doble B,0.0
