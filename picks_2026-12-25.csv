@@ -1,0 +1,5 @@
+Fecha,Jugador,Equipo,Mercado,Linea,Cuota,Proy_Modelo,Val_Obs,Acierto,Prob_Estimada,Brier_Score,Min_L10,Min_Obs,Diff_Min,Margen_Partido,Blowout_15plus,FGA_Obs,3PA_Obs,FTA_Obs,Estado_Carga,Estabilidad,Residuo_Z,Boleto,Stake
+2026-12-25,Mikal Bridges,NY,3PT,1.5,1.71,2.9,,,0.7680,,35.8,,,,,,,,USAGE_AUTO,ESTANDAR,,Paper Doble A,0.0
+2026-12-25,LaMelo Ball,MIN,AST,6.5,1.56,8.4,,,0.6997,,33.4,,,,,,,,USAGE_AUTO,ESTANDAR,,Paper Doble A,0.0
+2026-12-25,Jamal Murray,DEN,3PT,1.5,1.29,3.5,,,0.8310,,33.7,,,,,,,,USAGE_AUTO,ESTANDAR,,Paper Doble B,0.0
+2026-12-25,Jared McCain,OKC,3PT,1.5,1.33,3.0,,,0.7960,,30.4,,,,,,,,USAGE_AUTO,ALTA,,Paper Doble B,0.0
