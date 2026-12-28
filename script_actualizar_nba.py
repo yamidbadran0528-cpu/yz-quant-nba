@@ -17,7 +17,7 @@ ZONA_HORARIA = ZoneInfo("America/Bogota")
 HOY = datetime.now(ZONA_HORARIA).strftime("%Y-%m-%d")
 FECHA_ESPN = datetime.now(ZONA_HORARIA).strftime("%Y%m%d")
 
-BASE_ESPN = "[https://site.api.espn.com/apis/site/v2/sports/basketball/nba](https://site.api.espn.com/apis/site/v2/sports/basketball/nba)"
+BASE_ESPN = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 }
@@ -172,6 +172,9 @@ def promedio_liga_estable(valores: list, benchmark: float, min_n_pleno: int = MI
 
 def obtener_cartelera_hoy(fecha_yyyymmdd: str) -> list:
     data = obtener_json(f"{BASE_ESPN}/scoreboard", params={"dates": fecha_yyyymmdd})
+    if not data:
+        raise RuntimeError(f"No se pudo obtener la cartelera desde ESPN para {fecha_yyyymmdd}.")
+
     partidos = []
     for event in data.get("events", []):
         comp = event.get("competitions", [{}])[0]
@@ -681,8 +684,7 @@ def ejecutar_pipeline():
                 })
 
     if not registros_json:
-        print("[AVISO] No se generaron proyecciones válidas para hoy.")
-        return
+        raise RuntimeError(f"No se generaron proyecciones válidas para hoy ({HOY}).")
 
     registros_json.sort(key=lambda x: (x["PTS Base"], x["PRA Base"]), reverse=True)
 
