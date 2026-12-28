@@ -1,35 +1,58 @@
 import math
 import os
 import re
+import time
 import unicodedata
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
 import numpy as np
 import pandas as pd
 import requests
 
+# ==============================================================================
+# AUDITORÍA Y LIQUIDACIÓN AUTOMÁTICA — YZ QUANT NBA (v3.0)
+# ==============================================================================
 ZONA_HORARIA = ZoneInfo("America/Bogota")
-BASE_ESPN = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
-HEADERS = {"User-Agent": "Mozilla/5.0"}
+BASE_ESPN = "[https://site.api.espn.com/apis/site/v2/sports/basketball/nba](https://site.api.espn.com/apis/site/v2/sports/basketball/nba)"
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+}
 ARCHIVO_BITACORA = "bitacora_yz_quant.csv"
+ARCHIVO_WARNINGS = "audit_warnings.log"
+
+PRIORS_STD_MERCADO = {
+    "PTS": 6.20,
+    "PRA": 8.50,
+    "REB": 2.50,
+    "AST": 2.30,
+    "3PT": 1.45,
+}
 
 
 def normalizar_nombre(texto: str) -> str:
     if not isinstance(texto, str):
         return ""
     norm = unicodedata.normalize("NFKD", texto).encode("ASCII", "ignore").decode("utf-8")
-    return norm.lower().replace(".", "").strip()
+    norm = norm.lower().replace(".", "").replace("-", " ").strip()
+    return " ".join(norm.split())
 
 
 def parse_num(valor, default: float = 0.0) -> float:
-    """Convierte valores de ESPN a float de forma segura (maneja '--', ':', vacíos, etc.)."""
+    """Convierte valores de ESPN a float exacto (maneja 'MM:SS', '--', vacíos, etc.)."""
     if valor is None:
         return default
     s = str(valor).strip()
     if s in ("", "--", "-", "DNP", "N/A", "nan", "None"):
         return default
     if ":" in s:
-        s = s.split(":")[0].strip()
+        partes = s.split(":")
+        try:
+            mins = float(partes[0].strip())
+            segs = float(partes[1].strip()) if len(partes) > 1 else 0.0
+            return mins + (segs / 60.0)
+        except ValueError:
+            return default
     try:
         return float(s)
     except ValueError:
@@ -49,10 +72,36 @@ def parse_split_part(valor, idx: int, default: float = 0.0) -> float:
     return parse_num(partes[idx], default)
 
 
-def prueba_exacta_fisher_binomial(aciertos: int, total: int, prob_h0: float) -> float:
+def obtener_json(url: str, params: dict = None, reintentos: int = 3) -> dict:
+    for intento in range(reintentos):
+        try:
+            resp = requests.get(url, params=params, headers=HEADERS, timeout=15)
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as e:
+            if intento == reintentos - 1:
+                print(f"[ERROR] Fallo consultando {url}: {e}")
+                return {}
+            time.sleep(1.2 * (intento + 1))
+    return {}
+
+
+def registrar_warning(mensaje: str):
+    """Deja trazabilidad persistente de picks omitidos (DNP, voids o fallos de cruce)."""
+    ts = datetime.now(ZONA_HORARIA).strftime("%Y-%m-%d %H:%M:%S COT")
+    linea = f"[{ts}] {mensaje}"
+    print(f"[AVISO] {mensaje}")
+    try:
+        with open(ARCHIVO_WARNINGS, "a", encoding="utf-8") as f:
+            f.write(linea + "\n")
+    except Exception as e:
+        print(f"[ERROR] No se pudo escribir en {ARCHIVO_WARNINGS}: {e}")
+
+
+def prueba_binomial_exacta(aciertos: int, total: int, prob_h0: float) -> float:
     """
     Calcula el Valor p exacto unilateral (cola superior) bajo la hipótesis nula H0:
-    el modelo no tiene ventaja real sobre la probabilidad implícita de la casa (1 / Cuota).
+    el modelo no supera la probabilidad implícita de la casa (1 / Cuota).
     """
     if total <= 0:
         return 1.0
@@ -63,14 +112,15 @@ def prueba_exacta_fisher_binomial(aciertos: int, total: int, prob_h0: float) -> 
     )
 
 
-def obtener_boxscores_fecha(fecha_yyyymmdd: str) -> tuple[dict, dict]:
-    """Descarga los resultados reales de jugadores y márgenes de partido desde ESPN."""
-    resp = requests.get(f"{BASE_ESPN}/scoreboard", params={"dates": fecha_yyyymmdd}, headers=HEADERS, timeout=15)
-    resp.raise_for_status()
-    data = resp.json()
+def obtener_boxscores_fecha(fecha_yyyymmdd: str) -> tuple[dict, dict, set]:
+    """Descarga resultados reales, márgenes de partido y jugadores marcados DNP desde ESPN."""
+    data = obtener_json(f"{BASE_ESPN}/scoreboard", params={"dates": fecha_yyyymmdd})
+    if not data:
+        return {}, {}, set()
 
     stats_jugadores = {}
     margen_equipo = {}
+    dnp_jugadores = set()
 
     for ev in data.get("events", []):
         comp = ev.get("competitions", [{}])[0]
@@ -80,12 +130,16 @@ def obtener_boxscores_fecha(fecha_yyyymmdd: str) -> tuple[dict, dict]:
         competitors = comp.get("competitors", [])
         if len(competitors) == 2:
             c0, c1 = competitors[0], competitors[1]
-            s0, s1 = int(c0.get("score", 0)), int(c1.get("score", 0))
+            s0, s1 = int(parse_num(c0.get("score", 0))), int(parse_num(c1.get("score", 0)))
             margen_equipo[c0["team"]["abbreviation"]] = s0 - s1
             margen_equipo[c1["team"]["abbreviation"]] = s1 - s0
 
         ev_id = ev.get("id")
-        box = requests.get(f"{BASE_ESPN}/summary", params={"event": ev_id}, headers=HEADERS, timeout=15).json()
+        box = obtener_json(f"{BASE_ESPN}/summary", params={"event": ev_id})
+        if not box:
+            registrar_warning(f"Sin boxscore /summary para event_id={ev_id} ({fecha_yyyymmdd}).")
+            continue
+
         for grp in box.get("boxscore", {}).get("players", []):
             eq = grp.get("team", {}).get("abbreviation", "")
             blocks = grp.get("statistics", [])
@@ -93,14 +147,24 @@ def obtener_boxscores_fecha(fecha_yyyymmdd: str) -> tuple[dict, dict]:
                 continue
             labels = [l.upper() for l in blocks[0].get("labels", [])]
             for ath in blocks[0].get("athletes", []):
-                if ath.get("didNotPlay", False):
-                    continue
                 nombre = ath.get("athlete", {}).get("displayName", "")
+                if not nombre:
+                    continue
+                norm = normalizar_nombre(nombre)
+
+                if ath.get("didNotPlay", False):
+                    dnp_jugadores.add(norm)
+                    continue
+
                 vals = ath.get("stats", [])
-                if not nombre or len(vals) != len(labels):
+                if len(vals) != len(labels):
                     continue
                 m = dict(zip(labels, vals))
                 mins = parse_num(m.get("MIN", "0"))
+                if mins <= 0:
+                    dnp_jugadores.add(norm)
+                    continue
+
                 pts = parse_num(m.get("PTS", 0))
                 reb = parse_num(m.get("REB", 0))
                 ast = parse_num(m.get("AST", 0))
@@ -109,9 +173,9 @@ def obtener_boxscores_fecha(fecha_yyyymmdd: str) -> tuple[dict, dict]:
                 fga = parse_split_part(m.get("FG", "0-0"), -1)
                 fta = parse_split_part(m.get("FT", "0-0"), -1)
 
-                stats_jugadores[normalizar_nombre(nombre)] = {
+                stats_jugadores[norm] = {
                     "Equipo": eq,
-                    "MIN_Obs": mins,
+                    "MIN_Obs": round(mins, 2),
                     "PTS_Obs": pts,
                     "REB_Obs": reb,
                     "AST_Obs": ast,
@@ -122,19 +186,27 @@ def obtener_boxscores_fecha(fecha_yyyymmdd: str) -> tuple[dict, dict]:
                     "FTA_Obs": fta,
                 }
 
-    return stats_jugadores, margen_equipo
+    return stats_jugadores, margen_equipo, dnp_jugadores
+
+
+def obtener_primer_valor(row, columnas: list, default=np.nan):
+    """Lee la primera columna existente y no nula de una lista de alias."""
+    for col in columnas:
+        if col in row.index and pd.notna(row[col]):
+            return row[col]
+    return default
 
 
 def auditar_picks(archivo_picks_dia: str, fecha_objetivo: str):
     """
-    Cruza los picks guardados de una jornada contra los boxscores reales de ESPN,
-    actualiza bitacora_yz_quant.csv y ejecuta el diagnóstico de calibración y Fisher.
+    Cruza los picks de una jornada contra los boxscores reales de ESPN,
+    actualiza bitacora_yz_quant.csv y ejecuta el diagnóstico acumulado (v3.0).
     """
     df_picks = pd.read_csv(archivo_picks_dia)
     df_picks.columns = [c.strip() for c in df_picks.columns]
 
     fecha_espn = fecha_objetivo.replace("-", "")
-    stats_obs, margenes = obtener_boxscores_fecha(fecha_espn)
+    stats_obs, margenes, dnp_set = obtener_boxscores_fecha(fecha_espn)
 
     if not stats_obs:
         print(f"[INFO] Sin boxscores finalizados en ESPN para {fecha_objetivo}.")
@@ -142,17 +214,35 @@ def auditar_picks(archivo_picks_dia: str, fecha_objetivo: str):
 
     registros = []
     for _, row in df_picks.iterrows():
-        key = normalizar_nombre(str(row["Jugador"]))
+        jugador_txt = str(row["Jugador"])
+        key = normalizar_nombre(jugador_txt)
+
         if key not in stats_obs:
-            print(f"[AVISO] No se encontró boxscore para: {row['Jugador']} ({fecha_objetivo})")
+            if key in dnp_set:
+                registrar_warning(f"DNP/VOID | {fecha_objetivo} | {jugador_txt} ({row.get('Equipo', 'N/D')}) {row.get('Mercado', '')} >{row.get('Linea', '')}")
+            else:
+                registrar_warning(f"NO_ENCONTRADO | {fecha_objetivo} | {jugador_txt} ({row.get('Equipo', 'N/D')}) {row.get('Mercado', '')} >{row.get('Linea', '')}")
             continue
 
         obs = stats_obs[key]
         mkt = str(row["Mercado"]).upper().strip()
         linea = float(row["Linea"])
         proy = float(row["Proy_Modelo"]) if pd.notna(row.get("Proy_Modelo")) else np.nan
-        std = max(float(row["Varianza_std"]), 1.2) if pd.notna(row.get("Varianza_std")) else 5.0
         prob_est = float(row["Prob_Estimada"]) if pd.notna(row.get("Prob_Estimada")) else np.nan
+
+        # Desviación estándar real por pick o prior estructural del mercado (corrige piso fijo 5.0)
+        std_raw = obtener_primer_valor(row, ["Varianza_std", "Varianza (std)", "Std", "Varianza"])
+        if pd.notna(std_raw):
+            piso = 0.8 if mkt == "3PT" else 1.2
+            std = max(float(std_raw), piso)
+            std_fuente = "CSV"
+        else:
+            std = PRIORS_STD_MERCADO.get(mkt, 5.0)
+            std_fuente = "PRIOR"
+
+        # Corrige lectura de Min_L10 vs alias antiguo Minutos_L10
+        min_l10_raw = obtener_primer_valor(row, ["Min_L10", "Minutos_L10", "Minutos L10"])
+        min_l10_val = float(min_l10_raw) if pd.notna(min_l10_raw) else np.nan
 
         if mkt == "PTS":
             val_obs = obs["PTS_Obs"]
@@ -174,7 +264,7 @@ def auditar_picks(archivo_picks_dia: str, fecha_objetivo: str):
         registros.append({
             "Fecha": fecha_objetivo,
             "Boleto": row.get("Boleto", "N/D"),
-            "Jugador": row["Jugador"],
+            "Jugador": jugador_txt,
             "Equipo": obs["Equipo"],
             "Mercado": mkt,
             "Linea": linea,
@@ -185,9 +275,9 @@ def auditar_picks(archivo_picks_dia: str, fecha_objetivo: str):
             "Acierto": acierto,
             "Prob_Estimada": prob_est,
             "Brier_Score": brier,
-            "Min_L10": row.get("Minutos_L10", np.nan),
+            "Min_L10": min_l10_val,
             "Min_Obs": obs["MIN_Obs"],
-            "Diff_Min": round(obs["MIN_Obs"] - float(row["Minutos_L10"]), 1) if pd.notna(row.get("Minutos_L10")) else np.nan,
+            "Diff_Min": round(obs["MIN_Obs"] - min_l10_val, 1) if pd.notna(min_l10_val) else np.nan,
             "Margen_Partido": margen,
             "Blowout_15plus": blowout,
             "FGA_Obs": obs["FGA_Obs"],
@@ -196,10 +286,15 @@ def auditar_picks(archivo_picks_dia: str, fecha_objetivo: str):
             "Estado_Carga": row.get("Estado_Carga", "NORMAL"),
             "Estabilidad": row.get("Estabilidad", "ESTANDAR"),
             "Residuo_Z": residuo_z,
+            "Std_Usada": round(std, 2),
+            "Std_Fuente": std_fuente,
+            "Es_B2B": obtener_primer_valor(row, ["Es_B2B", "Es B2B"]),
+            "Dias_Descanso": obtener_primer_valor(row, ["Dias_Descanso", "Dias Descanso"]),
+            "Proy_Raw": obtener_primer_valor(row, ["Proy_Raw"]),
         })
 
     if not registros:
-        print(f"[AVISO] No se pudo cruzar ningún jugador de {archivo_picks_dia}.")
+        registrar_warning(f"SIN_CRUCES | {fecha_objetivo} | Ningún jugador de {archivo_picks_dia} se cruzó con ESPN.")
         return
 
     df_nuevo = pd.DataFrame(registros)
@@ -219,27 +314,34 @@ def auditar_picks(archivo_picks_dia: str, fecha_objetivo: str):
         aciertos = int(df_total["Acierto"].sum())
         tasa_real = aciertos / n_total
 
-        cuotas_validas = pd.to_numeric(df_total["Cuota"], errors="coerce").dropna()
-        cuotas_validas = cuotas_validas[cuotas_validas > 1.0]
-        prob_casa = float((1.0 / cuotas_validas).mean()) if not cuotas_validas.empty else (1.0 / 1.27)
+        df_eval = df_total.copy()
+        df_eval["Cuota_num"] = pd.to_numeric(df_eval["Cuota"], errors="coerce")
+        df_valid_q = df_eval[df_eval["Cuota_num"] > 1.0].copy()
 
-        p_val = prueba_exacta_fisher_binomial(aciertos, n_total, prob_casa)
+        prob_casa = float((1.0 / df_valid_q["Cuota_num"]).mean()) if not df_valid_q.empty else (1.0 / 1.27)
+        brier_modelo = float(df_total["Brier_Score"].mean())
+        brier_mercado = float(((1.0 / df_valid_q["Cuota_num"]) - df_valid_q["Acierto"]).pow(2).mean()) if not df_valid_q.empty else np.nan
+        delta_brier = (brier_modelo - brier_mercado) if pd.notna(brier_mercado) else np.nan
+
+        p_val = prueba_binomial_exacta(aciertos, n_total, prob_casa)
         veredicto_h0 = (
             "✅ H0 REFUTADA (p < 0.05): Ventaja estadísticamente significativa sobre la casa."
             if p_val < 0.05
             else f"⏳ Muestra en construcción (necesitas p < 0.05; actual p = {p_val:.4f})."
         )
 
-        print("\n--- RESUMEN DIAGNÓSTICO ACUMULADO (YZ QUANT NBA v2.0) ---")
+        print("\n--- RESUMEN DIAGNÓSTICO ACUMULADO (YZ QUANT NBA v3.0) ---")
         print(f"Aciertos Acumulados:   {aciertos}/{n_total} ({tasa_real*100:.1f}%)")
         print(f"Prob. Implícita Casa:  {prob_casa*100:.1f}% (Cuota media @{1/prob_casa:.2f})")
-        print(f"Prob. Media Modelo:    {df_total['Prob_Estimada'].mean()*100:.1f}% | Brier Score: {df_total['Brier_Score'].mean():.4f}")
-        print(f"Test Binomial Fisher:  Valor p = {p_val:.4f} -> {veredicto_h0}")
+        print(
+            f"Prob. Media Modelo:    {df_total['Prob_Estimada'].mean()*100:.1f}% | "
+            f"Brier Modelo: {brier_modelo:.4f} vs Mercado: {brier_mercado:.4f} (Δ = {delta_brier:+.4f})"
+        )
+        print(f"Prueba Binomial Exacta: Valor p = {p_val:.4f} -> {veredicto_h0}")
 
-        # Auditoría de calibración por tramos
         df_cal = df_total.dropna(subset=["Prob_Estimada"]).copy()
         if not df_cal.empty:
-            df_cal["Tramo_Prob"] = pd.cut(df_cal["Prob_Estimada"], bins=[0.0, 0.80, 0.85, 0.90, 1.0])
+            df_cal["Tramo_Prob"] = pd.cut(df_cal["Prob_Estimada"], bins=[0.0, 0.70, 0.80, 0.85, 0.90, 1.0])
             print("\n[Curva de Calibración por Tramo de Probabilidad]:")
             cal_tbl = df_cal.groupby("Tramo_Prob", observed=False).agg(
                 N=("Acierto", "count"),
@@ -249,7 +351,6 @@ def auditar_picks(archivo_picks_dia: str, fecha_objetivo: str):
             )
             print(cal_tbl.round(3))
 
-        # Auditoría de reglas duras (Cuota >= 1.16 & Min_L10 >= 28.0)
         df_reglas = df_total.dropna(subset=["Cuota", "Min_L10"]).copy()
         if not df_reglas.empty:
             cumple = df_reglas[(df_reglas["Cuota"] >= 1.16) & (df_reglas["Min_L10"] >= 28.0)]
@@ -260,7 +361,7 @@ def auditar_picks(archivo_picks_dia: str, fecha_objetivo: str):
                 )
 
         print("\n[Rendimiento por Mercado]:")
-        print(df_total.groupby("Mercado")[["Acierto", "Prob_Estimada", "Residuo_Z"]].mean().round(3))
+        print(df_total.groupby("Mercado")[["Acierto", "Prob_Estimada", "Brier_Score", "Residuo_Z"]].mean().round(3))
 
         print("\n[Impacto de Blowouts (|Margen| >= 15 pts)]:")
         print(df_total.groupby("Blowout_15plus")[["Acierto", "Diff_Min", "Residuo_Z"]].mean().round(3))
