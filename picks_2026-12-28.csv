@@ -1,0 +1,4 @@
+Fecha,Jugador,Equipo,Mercado,Linea,Cuota,Proy_Modelo,Val_Obs,Acierto,Prob_Estimada,Brier_Score,Min_L10,Min_Obs,Diff_Min,Margen_Partido,Blowout_15plus,FGA_Obs,3PA_Obs,FTA_Obs,Estado_Carga,Estabilidad,Residuo_Z,Boleto,Stake
+2026-12-28,Jayson Tatum,BOS,PRA,34.5,1.26,43.6,,,0.895,,36.7,,,,,,,,NORMAL,ESTANDAR,,Paper Triple A,0.0
+2026-12-28,Devin Booker,PHX,PRA,34.5,1.42,39.7,,,0.719,,35.7,,,,,,,,USAGE_AUTO,ESTANDAR,,Paper Triple A,0.0
+2026-12-28,Jamal Murray,DEN,PTS,19.5,1.24,26.5,,,0.818,,34.1,,,,,,,,USAGE_AUTO,ESTANDAR,,Paper Triple A,0.0
