@@ -10,13 +10,14 @@ import pandas as pd
 import requests
 
 # ==============================================================================
-# CONFIGURACIÓN GENERAL DEL SISTEMA YZ QUANT NBA (v2.0 CALIBRADO)
+# CONFIGURACIÓN GENERAL DEL SISTEMA YZ QUANT NBA (v3.0)
 # ==============================================================================
+VERSION_MODELO = "v3.0"
 ZONA_HORARIA = ZoneInfo("America/Bogota")
 HOY = datetime.now(ZONA_HORARIA).strftime("%Y-%m-%d")
 FECHA_ESPN = datetime.now(ZONA_HORARIA).strftime("%Y%m%d")
 
-BASE_ESPN = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
+BASE_ESPN = "[https://site.api.espn.com/apis/site/v2/sports/basketball/nba](https://site.api.espn.com/apis/site/v2/sports/basketball/nba)"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 }
@@ -25,13 +26,13 @@ MIN_JUEGOS_L10_PARA_BOOST = 2
 MIN_MINUTOS_L10_PARA_BOOST = 18.0
 VENTANA_L10 = 10
 
-# Boosts recalibrados tras auditoría N=102 (evita sobreproyección en USAGE_AUTO)
+# Boosts por bajas de rotación en L10 (se mantienen calibrados de v2.0 hasta nueva auditoría v3.0)
 BOOST_PTS_PRA = 1.045
 BOOST_3PT = 1.030
 BOOST_REB = 1.040
 BOOST_AST = 1.040
 
-# Factores empíricos de corrección de sesgo por mercado (N=102)
+# Factores empíricos de corrección de sesgo por mercado (sin cambios hasta acumular muestra v3.0 con *_Raw)
 FACTOR_SESGO_PTS = 0.96
 FACTOR_SESGO_PRA = 0.96
 FACTOR_SESGO_REB = 0.91
@@ -41,6 +42,17 @@ FACTOR_SESGO_3PT = 0.92
 # Penalización preventiva por riesgo de paliza (Blowout) según Spread de Vegas
 UMBRAL_SPREAD_BLOWOUT = 11.5
 FACTOR_DESCUENTO_BLOWOUT = 0.94  # -6% en volumen esperado si |Spread| >= 11.5
+
+# Shrinkage Beta-Binomial para eficiencia en triples (evita sobreproyectar rachas L10 >40% 3P%)
+PRIOR_3P_PCT = 0.360
+K_PRIOR_3PA = 100.0  # Fuerza del prior (equivalente a 100 intentos de 3PT)
+
+# Benchmarks de estabilización de promedios de liga en carteleras cortas
+BENCHMARK_LIGA_PTS = 113.5
+BENCHMARK_LIGA_REB = 43.5
+BENCHMARK_LIGA_AST = 26.0
+BENCHMARK_LIGA_3PT = 13.0
+MIN_OBS_LIGA_PLENO = 160  # ~16 equipos * 10 juegos = dato diario con peso 100%
 
 # Priors estructurales para contracción bayesiana 50/50 de desviación estándar
 PRIOR_STD_PTS = 6.20
@@ -54,7 +66,41 @@ def normalizar_texto(texto: str) -> str:
     if not isinstance(texto, str):
         return ""
     texto_norm = unicodedata.normalize("NFKD", texto).encode("ASCII", "ignore").decode("utf-8")
-    return texto_norm.lower().replace(".", "").replace("-", " ").strip()
+    texto_norm = texto_norm.lower().replace(".", "").replace("-", " ").strip()
+    return " ".join(texto_norm.split())
+
+
+def parse_minutos(valor) -> float:
+    """Convierte 'MM:SS' o número a minutos decimales exactos (evita sesgo por truncamiento)."""
+    if valor is None:
+        return 0.0
+    s = str(valor).strip()
+    if s in ("", "--", "-", "DNP", "N/A", "nan", "None"):
+        return 0.0
+    if ":" in s:
+        partes = s.split(":")
+        try:
+            mins = float(partes[0].strip())
+            segs = float(partes[1].strip()) if len(partes) > 1 else 0.0
+            return mins + (segs / 60.0)
+        except ValueError:
+            return 0.0
+    try:
+        return float(s)
+    except ValueError:
+        return 0.0
+
+
+def parse_float_seguro(valor, default: float = 0.0) -> float:
+    if valor is None:
+        return default
+    s = str(valor).strip()
+    if s in ("", "--", "-", "DNP", "N/A", "nan", "None"):
+        return default
+    try:
+        return float(s)
+    except ValueError:
+        return default
 
 
 def obtener_json(url: str, params: dict = None, reintentos: int = 3) -> dict:
@@ -99,6 +145,29 @@ def clasificar_contexto_vegas(total_ou, spread_detalle: str) -> str:
         etiquetas.append(f"🎯 {spread_detalle}")
 
     return " | ".join(etiquetas) if etiquetas else "N/D"
+
+
+def calcular_dias_descanso(ultima_fecha_iso: str, hoy_str: str) -> tuple[int, int]:
+    """Calcula días calendario desde el último juego completado y bandera B2B (1 si descansó 1 día)."""
+    if not ultima_fecha_iso:
+        return -1, 0
+    try:
+        dt_juego = datetime.fromisoformat(ultima_fecha_iso.replace("Z", "+00:00")).astimezone(ZONA_HORARIA).date()
+        dt_hoy = datetime.strptime(hoy_str, "%Y-%m-%d").date()
+        dias = (dt_hoy - dt_juego).days
+        if dias < 0:
+            return -1, 0
+        return dias, (1 if dias == 1 else 0)
+    except ValueError:
+        return -1, 0
+
+
+def promedio_liga_estable(valores: list, benchmark: float, min_n_pleno: int = MIN_OBS_LIGA_PLENO) -> float:
+    """Evita que una cartelera corta (ej. 4 partidos) distorsione la media de la liga."""
+    if not valores:
+        return benchmark
+    peso = min(1.0, len(valores) / float(min_n_pleno))
+    return peso * float(np.mean(valores)) + (1.0 - peso) * benchmark
 
 
 def obtener_cartelera_hoy(fecha_yyyymmdd: str) -> list:
@@ -148,10 +217,7 @@ def obtener_cartelera_hoy(fecha_yyyymmdd: str) -> list:
 
 
 def obtener_reporte_lesiones_roster(equipos_hoy: dict) -> dict:
-    """
-    Lee lesiones directamente desde /teams/{team_id}/roster, donde ESPN
-    incluye el array 'injuries' por jugador con su estado real.
-    """
+    """Lee lesiones directamente desde /teams/{team_id}/roster ('injuries')."""
     reporte = {}
     for abbr, team_id in equipos_hoy.items():
         reporte[abbr] = {"OUT": [], "GTD": []}
@@ -171,7 +237,8 @@ def obtener_reporte_lesiones_roster(equipos_hoy: dict) -> dict:
     return reporte
 
 
-def obtener_ultimos_eventos_equipo(team_id: str, limite: int = VENTANA_L10) -> list:
+def obtener_ultimos_eventos_equipo(team_id: str, limite: int = VENTANA_L10) -> tuple[list, str]:
+    """Retorna los IDs de los últimos juegos finalizados y la fecha ISO del más reciente."""
     data = obtener_json(f"{BASE_ESPN}/teams/{team_id}/schedule")
     eventos_finalizados = []
 
@@ -183,7 +250,9 @@ def obtener_ultimos_eventos_equipo(team_id: str, limite: int = VENTANA_L10) -> l
             eventos_finalizados.append((fecha_ev, ev.get("id")))
 
     eventos_finalizados.sort(key=lambda x: x[0])
-    return [ev_id for _, ev_id in eventos_finalizados[-limite:]]
+    ultimos = eventos_finalizados[-limite:]
+    ultima_fecha = ultimos[-1][0] if ultimos else ""
+    return [ev_id for _, ev_id in ultimos], ultima_fecha
 
 
 def extraer_boxscore_evento(event_id: str, cache_boxscores: dict) -> dict:
@@ -198,6 +267,7 @@ def extraer_boxscore_evento(event_id: str, cache_boxscores: dict) -> dict:
     puntos_por_equipo = {}
     rebotes_por_equipo = {}
     asistencias_por_equipo = {}
+    triples_por_equipo = {}
 
     for group in players_groups:
         team_abbr = group.get("team", {}).get("abbreviation", "")
@@ -207,9 +277,10 @@ def extraer_boxscore_evento(event_id: str, cache_boxscores: dict) -> dict:
 
         labels = [lbl.upper() for lbl in stats_blocks[0].get("labels", [])]
         athletes = stats_blocks[0].get("athletes", [])
-        total_pts_equipo = 0
-        total_reb_equipo = 0
-        total_ast_equipo = 0
+        total_pts_equipo = 0.0
+        total_reb_equipo = 0.0
+        total_ast_equipo = 0.0
+        total_3pt_equipo = 0.0
 
         for ath in athletes:
             if ath.get("didNotPlay", False):
@@ -220,33 +291,28 @@ def extraer_boxscore_evento(event_id: str, cache_boxscores: dict) -> dict:
                 continue
 
             stat_map = dict(zip(labels, vals))
-            try:
-                min_raw = str(stat_map.get("MIN", "0"))
-                minutos = float(min_raw.split(":")[0]) if ":" in min_raw else float(min_raw)
-            except ValueError:
-                minutos = 0.0
-
+            minutos = parse_minutos(stat_map.get("MIN", "0"))
             if minutos <= 0:
                 continue
 
-            try:
-                pts = float(stat_map.get("PTS", 0))
-                reb = float(stat_map.get("REB", 0))
-                ast = float(stat_map.get("AST", 0))
-                tpt_raw = str(stat_map.get("3PT", "0-0"))
-                if "-" in tpt_raw:
-                    partes_3 = tpt_raw.split("-")
-                    tpt_made = float(partes_3[0])
-                    tpt_att = float(partes_3[1])
-                else:
-                    tpt_made = float(tpt_raw)
-                    tpt_att = tpt_made
-            except ValueError:
-                continue
+            pts = parse_float_seguro(stat_map.get("PTS", 0))
+            reb = parse_float_seguro(stat_map.get("REB", 0))
+            ast = parse_float_seguro(stat_map.get("AST", 0))
+
+            tpt_raw = str(stat_map.get("3PT", "0-0")).strip()
+            if "-" in tpt_raw and tpt_raw not in ("--", "-"):
+                partes_3 = tpt_raw.split("-")
+                tpt_made = parse_float_seguro(partes_3[0])
+                tpt_att = parse_float_seguro(partes_3[1])
+            else:
+                tpt_made = parse_float_seguro(tpt_raw)
+                tpt_att = tpt_made
 
             total_pts_equipo += pts
             total_reb_equipo += reb
             total_ast_equipo += ast
+            total_3pt_equipo += tpt_made
+
             registros_jugadores.append({
                 "event_id": event_id,
                 "Equipo": team_abbr,
@@ -264,11 +330,13 @@ def extraer_boxscore_evento(event_id: str, cache_boxscores: dict) -> dict:
         puntos_por_equipo[team_abbr] = total_pts_equipo
         rebotes_por_equipo[team_abbr] = total_reb_equipo
         asistencias_por_equipo[team_abbr] = total_ast_equipo
+        triples_por_equipo[team_abbr] = total_3pt_equipo
 
     equipos_en_juego = list(puntos_por_equipo.keys())
     puntos_permitidos = {}
     rebotes_permitidos = {}
     asistencias_permitidas = {}
+    triples_permitidos = {}
     if len(equipos_en_juego) == 2:
         eq1, eq2 = equipos_en_juego
         puntos_permitidos[eq1] = puntos_por_equipo[eq2]
@@ -277,12 +345,15 @@ def extraer_boxscore_evento(event_id: str, cache_boxscores: dict) -> dict:
         rebotes_permitidos[eq2] = rebotes_por_equipo[eq1]
         asistencias_permitidas[eq1] = asistencias_por_equipo[eq2]
         asistencias_permitidas[eq2] = asistencias_por_equipo[eq1]
+        triples_permitidos[eq1] = triples_por_equipo[eq2]
+        triples_permitidos[eq2] = triples_por_equipo[eq1]
 
     resultado = {
         "jugadores": registros_jugadores,
         "puntos_permitidos": puntos_permitidos,
         "rebotes_permitidos": rebotes_permitidos,
         "asistencias_permitidas": asistencias_permitidas,
+        "triples_permitidos": triples_permitidos,
     }
     cache_boxscores[event_id] = resultado
     return resultado
@@ -300,22 +371,25 @@ def evaluar_bajas_rotacion_l10(
             "bajas_reales": [],
             "boost_reb_rol": False,
             "boost_ast_rol": False,
+            "min_bajas_out": 0.0,
         }
 
     bajas_reales = []
     boost_reb_rol = False
     boost_ast_rol = False
+    min_bajas_out = 0.0
 
     for nombre_out in lista_out:
         norm_out = normalizar_texto(nombre_out)
         hist = df_logs_equipo[df_logs_equipo["Jugador_Norm"] == norm_out]
         juegos_recientes = hist["event_id"].nunique()
-        minutos_prom = hist["MIN"].mean() if juegos_recientes > 0 else 0.0
+        minutos_prom = float(hist["MIN"].mean()) if juegos_recientes > 0 else 0.0
 
         if juegos_recientes >= min_juegos and minutos_prom >= min_minutos:
-            reb_out = hist["REB"].mean()
-            ast_out = hist["AST"].mean()
+            reb_out = float(hist["REB"].mean())
+            ast_out = float(hist["AST"].mean())
             bajas_reales.append(f"{nombre_out} ({minutos_prom:.1f} min L10)")
+            min_bajas_out += minutos_prom
             if reb_out >= 6.5:
                 boost_reb_rol = True
             if ast_out >= 5.0:
@@ -326,6 +400,7 @@ def evaluar_bajas_rotacion_l10(
         "bajas_reales": bajas_reales,
         "boost_reb_rol": boost_reb_rol,
         "boost_ast_rol": boost_ast_rol,
+        "min_bajas_out": round(min_bajas_out, 1),
     }
 
 
@@ -346,7 +421,7 @@ def clasificar_estabilidad(std_pts_calibrada: float) -> str:
 
 
 def ejecutar_pipeline():
-    print(f"=== INICIANDO ACTUALIZACIÓN YZ QUANT NBA v2.0 ({HOY}) ===")
+    print(f"=== INICIANDO ACTUALIZACIÓN YZ QUANT NBA {VERSION_MODELO} ({HOY}) ===")
     partidos = obtener_cartelera_hoy(FECHA_ESPN)
     if not partidos:
         print(f"[AVISO] No se encontraron partidos NBA programados para {HOY}.")
@@ -366,19 +441,25 @@ def ejecutar_pipeline():
     lesiones = obtener_reporte_lesiones_roster(equipos_hoy)
 
     logs_por_equipo = {}
+    descanso_por_equipo = {}
     def_rating_relativo = {}
     reb_rating_relativo = {}
     ast_rating_relativo = {}
+    tpt_rating_relativo = {}
     todos_pts_permitidos = []
     todos_reb_permitidos = []
     todos_ast_permitidos = []
+    todos_3pt_permitidos = []
 
     for abbr, team_id in equipos_hoy.items():
-        ev_ids = obtener_ultimos_eventos_equipo(team_id, limite=VENTANA_L10)
+        ev_ids, ultima_fecha_iso = obtener_ultimos_eventos_equipo(team_id, limite=VENTANA_L10)
+        descanso_por_equipo[abbr] = calcular_dias_descanso(ultima_fecha_iso, HOY)
+
         filas_eq = []
         pts_perm_eq = []
         reb_perm_eq = []
         ast_perm_eq = []
+        tpt_perm_eq = []
 
         for eid in ev_ids:
             box = extraer_boxscore_evento(eid, cache_boxscores)
@@ -394,15 +475,27 @@ def ejecutar_pipeline():
             if abbr in box["asistencias_permitidas"] and box["asistencias_permitidas"][abbr] > 0:
                 ast_perm_eq.append(box["asistencias_permitidas"][abbr])
                 todos_ast_permitidos.append(box["asistencias_permitidas"][abbr])
+            if abbr in box["triples_permitidos"] and box["triples_permitidos"][abbr] >= 0:
+                tpt_perm_eq.append(box["triples_permitidos"][abbr])
+                todos_3pt_permitidos.append(box["triples_permitidos"][abbr])
 
         logs_por_equipo[abbr] = pd.DataFrame(filas_eq)
-        def_rating_relativo[abbr] = np.mean(pts_perm_eq) if pts_perm_eq else 113.5
-        reb_rating_relativo[abbr] = np.mean(reb_perm_eq) if reb_perm_eq else 43.5
-        ast_rating_relativo[abbr] = np.mean(ast_perm_eq) if ast_perm_eq else 26.0
+        def_rating_relativo[abbr] = float(np.mean(pts_perm_eq)) if pts_perm_eq else BENCHMARK_LIGA_PTS
+        reb_rating_relativo[abbr] = float(np.mean(reb_perm_eq)) if reb_perm_eq else BENCHMARK_LIGA_REB
+        ast_rating_relativo[abbr] = float(np.mean(ast_perm_eq)) if ast_perm_eq else BENCHMARK_LIGA_AST
+        tpt_rating_relativo[abbr] = float(np.mean(tpt_perm_eq)) if tpt_perm_eq else BENCHMARK_LIGA_3PT
 
-    promedio_liga_pts = np.mean(todos_pts_permitidos) if todos_pts_permitidos else 113.5
-    promedio_liga_reb = np.mean(todos_reb_permitidos) if todos_reb_permitidos else 43.5
-    promedio_liga_ast = np.mean(todos_ast_permitidos) if todos_ast_permitidos else 26.0
+    # Promedios de liga estabilizados (contrae al benchmark cuando juegan pocos equipos)
+    promedio_liga_pts = promedio_liga_estable(todos_pts_permitidos, BENCHMARK_LIGA_PTS)
+    promedio_liga_reb = promedio_liga_estable(todos_reb_permitidos, BENCHMARK_LIGA_REB)
+    promedio_liga_ast = promedio_liga_estable(todos_ast_permitidos, BENCHMARK_LIGA_AST)
+    promedio_liga_3pt = promedio_liga_estable(todos_3pt_permitidos, BENCHMARK_LIGA_3PT)
+
+    print(
+        f"[INFO] Referencia liga (n={len(todos_pts_permitidos)} obs): "
+        f"PTS={promedio_liga_pts:.1f} | REB={promedio_liga_reb:.1f} | "
+        f"AST={promedio_liga_ast:.1f} | 3PT={promedio_liga_3pt:.1f}"
+    )
 
     factor_def_equipo = {
         abbr: round(float(def_rating_relativo[abbr] / promedio_liga_pts), 2)
@@ -414,6 +507,10 @@ def ejecutar_pipeline():
     }
     factor_ast_equipo = {
         abbr: round(float(ast_rating_relativo[abbr] / promedio_liga_ast), 2)
+        for abbr in equipos_hoy
+    }
+    factor_3pt_equipo = {
+        abbr: round(float(tpt_rating_relativo[abbr] / promedio_liga_3pt), 2)
         for abbr in equipos_hoy
     }
 
@@ -437,6 +534,10 @@ def ejecutar_pipeline():
             if df_eq.empty:
                 continue
 
+            dias_descanso, es_b2b = descanso_por_equipo.get(eq_abbr, (-1, 0))
+            if es_b2b:
+                print(f"[B2B DETECTADO] {eq_abbr}: jugó ayer (descanso={dias_descanso} día).")
+
             info_les = lesiones.get(eq_abbr, {"OUT": [], "GTD": []})
             out_norms = {normalizar_texto(n) for n in info_les["OUT"]}
             gtd_norms = {normalizar_texto(n) for n in info_les["GTD"]}
@@ -446,6 +547,7 @@ def ejecutar_pipeline():
             bajas_confirmadas = eval_bajas["bajas_reales"]
             boost_reb_rol = eval_bajas["boost_reb_rol"]
             boost_ast_rol = eval_bajas["boost_ast_rol"]
+            min_bajas_out = eval_bajas["min_bajas_out"]
 
             if info_les["OUT"] and not aplica_boost:
                 print(
@@ -453,44 +555,65 @@ def ejecutar_pipeline():
                 )
             elif aplica_boost:
                 print(
-                    f"[BOOST ACTIVO] {eq_abbr}: Baja real confirmada {bajas_confirmadas} -> +4.5% calibrado aplicado."
+                    f"[BOOST ACTIVO] {eq_abbr}: Baja real confirmada {bajas_confirmadas} "
+                    f"(total {min_bajas_out} min L10) -> boosts calibrados aplicados."
                 )
 
             f_def = factor_def_equipo.get(rival_abbr, 1.00)
-            multiplicador_def = 1.0 + (f_def - 1.0) * 0.50
-
             f_reb_rival = factor_reb_equipo.get(rival_abbr, 1.00)
             f_ast_rival = factor_ast_equipo.get(rival_abbr, 1.00)
+            f_3pt_rival = factor_3pt_equipo.get(rival_abbr, 1.00)
+
+            multiplicador_def = 1.0 + (f_def - 1.0) * 0.50
             multiplicador_reb_rival = 1.0 + (f_reb_rival - 1.0) * 0.50
             multiplicador_ast_rival = 1.0 + (f_ast_rival - 1.0) * 0.50
+            multiplicador_3pt_rival = 1.0 + (f_3pt_rival - 1.0) * 0.50
 
-            for (jug_norm, jug_nombre), grp in df_eq.groupby(["Jugador_Norm", "Jugador"]):
+            # Agrupar solo por Jugador_Norm evita duplicados si ESPN varía tildes/guiones
+            for jug_norm, grp in df_eq.groupby("Jugador_Norm"):
                 if jug_norm in out_norms:
                     continue
 
                 if len(grp) < 4 or grp["MIN"].mean() < 18.0:
                     continue
 
+                jug_nombre = str(grp["Jugador"].mode().iloc[0])
                 estado_espn = "GTD" if jug_norm in gtd_norms else "ACTIVO"
 
                 min_l10 = round(float(grp["MIN"].mean()), 1)
-                es_rotacion_alta = grp["MIN"].mean() >= 24.0
+                es_rotacion_alta = float(grp["MIN"].mean()) >= 24.0
                 tiene_boost = aplica_boost and es_rotacion_alta
 
-                # 1. Proyecciones calibradas con corrección de sesgo y descuento blowout
-                mult_pts_pra = (BOOST_PTS_PRA if tiene_boost else 1.0) * multiplicador_def * mult_blowout
-                mult_3pt = (BOOST_3PT if tiene_boost else 1.0) * multiplicador_def * mult_blowout
-
-                pts_base = round(float(grp["PTS"].mean() * mult_pts_pra * FACTOR_SESGO_PTS), 2)
-                tpt_base = round(float(grp["3PT"].mean() * mult_3pt * FACTOR_SESGO_3PT), 2)
-                pra_base = round(float(grp["PRA"].mean() * mult_pts_pra * FACTOR_SESGO_PRA), 2)
-                tpa_prom = round(float(grp["3PA"].mean()), 1)
-
+                pts_raw = float(grp["PTS"].mean())
+                pra_raw = float(grp["PRA"].mean())
                 reb_raw = float(grp["REB"].mean())
                 ast_raw = float(grp["AST"].mean())
+                tpt_raw = float(grp["3PT"].mean())
+                tpa_total = float(grp["3PA"].sum())
+                tpt_total = float(grp["3PT"].sum())
+                n_j = len(grp)
+                tpa_prom = round(tpa_total / n_j, 1)
+
+                # Shrinkage Beta-Binomial en eficiencia de triples (prior 36% con peso 100 3PA)
+                if tpa_total > 0:
+                    tpt_pct_raw = tpt_total / tpa_total
+                    tpt_pct_shrunk = (tpt_total + PRIOR_3P_PCT * K_PRIOR_3PA) / (tpa_total + K_PRIOR_3PA)
+                    tpt_raw_shrunk = tpt_pct_shrunk * (tpa_total / n_j)
+                else:
+                    tpt_pct_raw = 0.0
+                    tpt_pct_shrunk = 0.0
+                    tpt_raw_shrunk = 0.0
 
                 tiene_boost_reb = es_rotacion_alta and boost_reb_rol and (reb_raw >= 5.0)
                 tiene_boost_ast = es_rotacion_alta and boost_ast_rol and (ast_raw >= 3.5)
+
+                # 1. Proyecciones calibradas con corrección de sesgo, rival específico y descuento blowout
+                mult_pts_pra = (BOOST_PTS_PRA if tiene_boost else 1.0) * multiplicador_def * mult_blowout
+                mult_3pt = (BOOST_3PT if tiene_boost else 1.0) * multiplicador_3pt_rival * mult_blowout
+
+                pts_base = round(pts_raw * mult_pts_pra * FACTOR_SESGO_PTS, 2)
+                pra_base = round(pra_raw * mult_pts_pra * FACTOR_SESGO_PRA, 2)
+                tpt_base = round(tpt_raw_shrunk * mult_3pt * FACTOR_SESGO_3PT, 2)
 
                 reb_base = round(
                     reb_raw * (BOOST_REB if tiene_boost_reb else 1.0) * multiplicador_reb_rival * mult_blowout * FACTOR_SESGO_REB,
@@ -512,12 +635,21 @@ def ejecutar_pipeline():
                 estabilidad = clasificar_estabilidad(std_pts)
 
                 registros_json.append({
+                    "Version_Modelo": VERSION_MODELO,
                     "Jugador": jug_nombre,
                     "Equipo": eq_abbr,
                     "Rival": rival_label,
                     "Estado ESPN": estado_espn,
                     "Usage Auto": usage_auto,
+                    "Boost_PTS_Pct": round((BOOST_PTS_PRA - 1.0) * 100, 1) if tiene_boost else 0.0,
+                    "Boost_3PT_Pct": round((BOOST_3PT - 1.0) * 100, 1) if tiene_boost else 0.0,
+                    "Boost_REB_Pct": round((BOOST_REB - 1.0) * 100, 1) if tiene_boost_reb else 0.0,
+                    "Boost_AST_Pct": round((BOOST_AST - 1.0) * 100, 1) if tiene_boost_ast else 0.0,
+                    "Min_Bajas_OUT": min_bajas_out if tiene_boost else 0.0,
+                    "Dias_Descanso": dias_descanso,
+                    "Es_B2B": es_b2b,
                     "Factor Defensivo": f_def,
+                    "Factor 3PT Rival": f_3pt_rival,
                     "Factor Ritmo REB": f_reb_rival,
                     "Factor Ritmo AST": f_ast_rival,
                     "Total_Partido_OU": p["total_ou"],
@@ -530,6 +662,14 @@ def ejecutar_pipeline():
                     "PRA Base": pra_base,
                     "REB Base": reb_base,
                     "AST Base": ast_base,
+                    "PTS Raw": round(pts_raw, 2),
+                    "3PT Raw": round(tpt_raw, 2),
+                    "3PT Shrunk Raw": round(tpt_raw_shrunk, 2),
+                    "3P% Raw": round(tpt_pct_raw * 100, 1),
+                    "3P% Shrunk": round(tpt_pct_shrunk * 100, 1),
+                    "PRA Raw": round(pra_raw, 2),
+                    "REB Raw": round(reb_raw, 2),
+                    "AST Raw": round(ast_raw, 2),
                     "Varianza (std)": std_pts,
                     "Varianza PRA (std)": std_pra,
                     "Varianza REB (std)": std_reb,
@@ -549,7 +689,7 @@ def ejecutar_pipeline():
     with open("datos_nba_hoy.json", "w", encoding="utf-8") as f:
         json.dump(registros_json, f, ensure_ascii=False, indent=2)
 
-    print(f"[OK] datos_nba_hoy.json actualizado exitosamente para {HOY} ({len(registros_json)} jugadores).")
+    print(f"[OK] datos_nba_hoy.json actualizado exitosamente ({VERSION_MODELO}) para {HOY} ({len(registros_json)} jugadores).")
 
 
 if __name__ == "__main__":
