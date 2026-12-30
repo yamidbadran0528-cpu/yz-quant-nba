@@ -1,0 +1,5 @@
+Fecha,Jugador,Equipo,Mercado,Linea,Cuota,Proy_Modelo,Val_Obs,Acierto,Prob_Estimada,Brier_Score,Min_L10,Min_Obs,Diff_Min,Margen_Partido,Blowout_15plus,FGA_Obs,3PA_Obs,FTA_Obs,Estado_Carga,Estabilidad,Residuo_Z,Boleto,Stake
+2026-12-30,Landry Shamet,NY,3PT,1.5,1.58,2.9,,,0.757,,30.2,,,,,,,,USAGE_AUTO,ESTANDAR,,Paper Doble A,0.0
+2026-12-30,Daniss Jenkins,DET,3PT,1.5,1.52,2.6,,,0.698,,31.7,,,,,,,,USAGE_AUTO,ALTA,,Paper Doble A,0.0
+2026-12-30,Mikal Bridges,NY,3PT,1.5,1.47,3.0,,,0.769,,36.0,,,,,,,,USAGE_AUTO,ESTANDAR,,Paper Doble B,0.0
+2026-12-30,Devin Booker,PHX,PRA,34.5,1.47,39.0,,,0.693,,36.1,,,,,,,,USAGE_AUTO,ESTANDAR,,Paper Doble B,0.0
