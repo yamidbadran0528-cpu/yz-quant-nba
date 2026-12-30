@@ -14,7 +14,7 @@ import requests
 # AUDITORÍA Y LIQUIDACIÓN AUTOMÁTICA — YZ QUANT NBA (v3.0)
 # ==============================================================================
 ZONA_HORARIA = ZoneInfo("America/Bogota")
-BASE_ESPN = "[https://site.api.espn.com/apis/site/v2/sports/basketball/nba](https://site.api.espn.com/apis/site/v2/sports/basketball/nba)"
+BASE_ESPN = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 }
