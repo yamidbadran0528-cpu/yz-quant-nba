@@ -1,0 +1,3 @@
+Fecha,Jugador,Equipo,Mercado,Linea,Cuota,Proy_Modelo,Val_Obs,Acierto,Prob_Estimada,Brier_Score,Min_L10,Min_Obs,Diff_Min,Margen_Partido,Blowout_15plus,FGA_Obs,3PA_Obs,FTA_Obs,Estado_Carga,Estabilidad,Residuo_Z,Boleto,Stake
+2027-01-01,Daniss Jenkins,DET,3PT,1.5,1.66,2.4,,,0.659,,32.2,,,,,,,,USAGE_AUTO,ALTA,,Paper Doble A,0.0
+2027-01-01,Collin Murray-Boyles,TOR,REB,7.5,1.85,8.6,,,0.603,,29.6,,,,,,,,USAGE_AUTO,ALTA,,Paper Doble A,0.0
